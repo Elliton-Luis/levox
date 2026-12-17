@@ -49,7 +49,7 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
   return (
     <div className="center-page">
       <div className="brand">
-        <h1>StreamFree</h1>
+        <h1>Orbee</h1>
         <p>Chamadas leves, gratuitas e sem limite de tempo para seu grupo.</p>
       </div>
 
