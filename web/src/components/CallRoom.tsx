@@ -10,6 +10,8 @@ import type {
 import { VideoTile } from './VideoTile';
 
 interface CallRoomProps {
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
   roomName: string;
   myName: string;
   myPeerId: string;
@@ -39,6 +41,8 @@ interface CallRoomProps {
 }
 
 export function CallRoom({
+  theme,
+  onToggleTheme,
   roomName,
   myName,
   myPeerId,
@@ -152,6 +156,10 @@ export function CallRoom({
             <option value="detail">Tela: Nitidez</option>
             <option value="motion">Tela: Fluidez</option>
           </select>
+
+          <button className="btn btn-secondary btn-sm" onClick={onToggleTheme}>
+            {theme === 'dark' ? 'Tema: Escuro' : 'Tema: Claro'}
+          </button>
 
           <button className="btn btn-secondary btn-sm" onClick={copyInvite}>
             {copied ? 'Link copiado!' : 'Copiar link'}
@@ -477,6 +485,13 @@ export function CallRoom({
                 <option value="motion">Fluidez</option>
               </select>
             </div>
+
+            <button
+              className="btn btn-secondary"
+              onClick={onToggleTheme}
+            >
+              {theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+            </button>
 
             <button
               className="btn btn-danger"

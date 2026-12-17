@@ -4,6 +4,15 @@ import { saveOwnerToken, useRoom } from './hooks/useRoom';
 import { apiUrl } from './lib/config';
 
 const NAME_STORAGE_KEY = 'streamfree_display_name';
+const THEME_STORAGE_KEY = 'orbee_theme';
+
+type ThemeMode = 'dark' | 'light';
+
+function getInitialTheme(): ThemeMode {
+  const saved = localStorage.getItem(THEME_STORAGE_KEY);
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
 
 function getRoomIdFromPath(): string | null {
   const match = window.location.pathname.match(/^\/r\/([A-Za-z0-9_-]+)\/?$/);
@@ -90,7 +99,17 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
   );
 }
 
-function RoomView({ roomId, onBackHome }: { roomId: string; onBackHome: () => void }) {
+function RoomView({
+  roomId,
+  theme,
+  onToggleTheme,
+  onBackHome,
+}: {
+  roomId: string;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  onBackHome: () => void;
+}) {
   const room = useRoom(roomId);
   const [name, setName] = useState(() => localStorage.getItem(NAME_STORAGE_KEY) || '');
   const [startAudio, setStartAudio] = useState(true);
@@ -129,6 +148,8 @@ function RoomView({ roomId, onBackHome }: { roomId: string; onBackHome: () => vo
   if (room.phase === 'in-call') {
     return (
       <CallRoom
+        theme={theme}
+        onToggleTheme={onToggleTheme}
         roomName={room.roomName}
         myName={name.trim() || 'Convidado'}
         myPeerId={room.myPeerId}
@@ -250,6 +271,14 @@ function RoomView({ roomId, onBackHome }: { roomId: string; onBackHome: () => vo
 
 export function App() {
   const [roomId, setRoomId] = useState<string | null>(() => getRoomIdFromPath());
+  const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   useEffect(() => {
     const onPop = () => setRoomId(getRoomIdFromPath());
@@ -268,7 +297,25 @@ export function App() {
   };
 
   if (roomId) {
-    return <RoomView roomId={roomId} onBackHome={navigateHome} />;
+    return (
+      <>
+        {roomId && (
+          <RoomView
+            roomId={roomId}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onBackHome={navigateHome}
+          />
+        )}
+      </>
+    );
   }
-  return <HomeView onEnterRoom={navigateToRoom} />;
+  return (
+    <>
+      <button className="btn btn-secondary btn-sm theme-corner" onClick={toggleTheme}>
+        {theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
+      </button>
+      <HomeView onEnterRoom={navigateToRoom} />
+    </>
+  );
 }
