@@ -3,7 +3,9 @@ import { apiUrl, wsUrl } from '../lib/config';
 import {
   playCameraSound,
   playChatSound,
+  playCoinSound,
   playDeniedSound,
+  playDiceSound,
   playJoinRoomSound,
   playKnockSound,
   playLeaveRoomSound,
@@ -11,6 +13,7 @@ import {
   playPeerJoinedSound,
   playPeerLeftSound,
   playScreenShareSound,
+  playWheelSound,
 } from '../lib/sound';
 import {
   applySenderLimits,
@@ -21,6 +24,7 @@ import {
 import type {
   BoardStroke,
   ChatMessage,
+  FunEvent,
   JoinRequestItem,
   PeerInfo,
   RemoteStreams,
@@ -79,6 +83,7 @@ export function useRoom(roomId: string) {
   const [remoteStreams, setRemoteStreams] = useState<Record<string, RemoteStreams>>({});
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [boardStrokes, setBoardStrokes] = useState<BoardStroke[]>([]);
+  const [lastFunEvent, setLastFunEvent] = useState<FunEvent | null>(null);
   const [joinRequests, setJoinRequests] = useState<JoinRequestItem[]>([]);
 
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -699,6 +704,15 @@ export function useRoom(roomId: string) {
           return;
         }
 
+        if (type === 'fun-event') {
+          const ev = msg.event as FunEvent;
+          setLastFunEvent(ev);
+          if (ev.kind === 'coin') playCoinSound();
+          else if (ev.kind === 'dice') playDiceSound();
+          else if (ev.kind === 'wheel') playWheelSound();
+          return;
+        }
+
         if (type === 'join-request') {
           const req = msg.request as JoinRequestItem;
           setJoinRequests((prev) => {
@@ -750,6 +764,7 @@ export function useRoom(roomId: string) {
     setPeers([]);
     setChatMessages([]);
     setBoardStrokes([]);
+    setLastFunEvent(null);
     setJoinRequests([]);
     setMyTagState('');
     setPhase('lobby');
@@ -798,6 +813,28 @@ export function useRoom(roomId: string) {
     sendWs({ type: 'board-clear' });
   }, [sendWs]);
 
+  const flipCoin = useCallback(() => {
+    sendWs({ type: 'fun-event', kind: 'coin' });
+  }, [sendWs]);
+
+  const rollDice = useCallback(
+    (sides: number) => {
+      sendWs({ type: 'fun-event', kind: 'dice', sides });
+    },
+    [sendWs]
+  );
+
+  const spinWheel = useCallback(
+    (options: string[]) => {
+      sendWs({ type: 'fun-event', kind: 'wheel', options });
+    },
+    [sendWs]
+  );
+
+  const dismissFunEvent = useCallback(() => {
+    setLastFunEvent(null);
+  }, []);
+
   const decideJoinRequest = useCallback(
     (requestId: string, approve: boolean) => {
       sendWs({ type: 'decide-join', requestId, approve });
@@ -839,6 +876,7 @@ export function useRoom(roomId: string) {
     remoteStreams,
     chatMessages,
     boardStrokes,
+    lastFunEvent,
     joinRequests,
     audioEnabled,
     videoEnabled,
@@ -860,6 +898,10 @@ export function useRoom(roomId: string) {
     sendBoardStroke,
     undoBoardStroke,
     clearBoard,
+    flipCoin,
+    rollDice,
+    spinWheel,
+    dismissFunEvent,
     decideJoinRequest,
     toggleRequireApproval,
     revokeMember,

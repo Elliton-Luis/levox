@@ -79,3 +79,32 @@ export interface BoardStroke {
   width: number;
   points: Array<[number, number]>;
 }
+
+export type FunEvent =
+  | {
+      id: string;
+      peerId: string;
+      name: string;
+      kind: 'coin';
+      result: 'Cara' | 'Coroa';
+      timestamp: number;
+    }
+  | {
+      id: string;
+      peerId: string;
+      name: string;
+      kind: 'dice';
+      sides: number;
+      result: number;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      peerId: string;
+      name: string;
+      kind: 'wheel';
+      options: string[];
+      winnerIndex: number;
+      winner: string;
+      timestamp: number;
+    };

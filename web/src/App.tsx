@@ -159,6 +159,7 @@ function RoomView({
         remoteStreams={room.remoteStreams}
         chatMessages={room.chatMessages}
         boardStrokes={room.boardStrokes}
+        lastFunEvent={room.lastFunEvent}
         joinRequests={room.joinRequests}
         audioEnabled={room.audioEnabled}
         videoEnabled={room.videoEnabled}
@@ -178,6 +179,10 @@ function RoomView({
         onAddBoardStroke={room.sendBoardStroke}
         onUndoBoard={room.undoBoardStroke}
         onClearBoard={room.clearBoard}
+        onFlipCoin={room.flipCoin}
+        onRollDice={room.rollDice}
+        onSpinWheel={room.spinWheel}
+        onDismissFunEvent={room.dismissFunEvent}
         onDecideJoin={room.decideJoinRequest}
         onToggleRequireApproval={room.toggleRequireApproval}
         onRevokeMember={room.revokeMember}

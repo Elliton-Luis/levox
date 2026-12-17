@@ -3,12 +3,14 @@ import {
   ROOM_TAGS,
   type BoardStroke,
   type ChatMessage,
+  type FunEvent,
   type JoinRequestItem,
   type PeerInfo,
   type RemoteStreams,
   type ScreenQualityPreset,
   type VideoQualityPreset,
 } from '../types';
+import { FunModal } from './FunModal';
 import { VideoTile } from './VideoTile';
 import { Whiteboard } from './Whiteboard';
 
@@ -24,6 +26,7 @@ interface CallRoomProps {
   remoteStreams: Record<string, RemoteStreams>;
   chatMessages: ChatMessage[];
   boardStrokes: BoardStroke[];
+  lastFunEvent: FunEvent | null;
   joinRequests: JoinRequestItem[];
   audioEnabled: boolean;
   videoEnabled: boolean;
@@ -43,6 +46,10 @@ interface CallRoomProps {
   onAddBoardStroke: (stroke: BoardStroke) => void;
   onUndoBoard: () => void;
   onClearBoard: () => void;
+  onFlipCoin: () => void;
+  onRollDice: (sides: number) => void;
+  onSpinWheel: (options: string[]) => void;
+  onDismissFunEvent: () => void;
   onDecideJoin: (requestId: string, approve: boolean) => void;
   onToggleRequireApproval: (next: boolean) => void;
   onRevokeMember: (memberId: string) => void;
@@ -61,6 +68,7 @@ export function CallRoom({
   remoteStreams,
   chatMessages,
   boardStrokes,
+  lastFunEvent,
   joinRequests,
   audioEnabled,
   videoEnabled,
@@ -80,6 +88,10 @@ export function CallRoom({
   onAddBoardStroke,
   onUndoBoard,
   onClearBoard,
+  onFlipCoin,
+  onRollDice,
+  onSpinWheel,
+  onDismissFunEvent,
   onDecideJoin,
   onToggleRequireApproval,
   onRevokeMember,
@@ -88,6 +100,7 @@ export function CallRoom({
   const [sidebar, setSidebar] = useState<'none' | 'chat' | 'people'>('none');
   const [boardOpen, setBoardOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [funOpen, setFunOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabHidden, setTabHidden] = useState(() => document.hidden);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -198,6 +211,34 @@ export function CallRoom({
 
       <div className="call-body">
         <main className="stage">
+          {lastFunEvent && (
+            <div className="fun-banner">
+              <span>
+                {lastFunEvent.kind === 'coin' && (
+                  <>
+                    <strong>{lastFunEvent.name}</strong> jogou a moeda:{' '}
+                    <strong>{lastFunEvent.result}</strong>
+                  </>
+                )}
+                {lastFunEvent.kind === 'dice' && (
+                  <>
+                    <strong>{lastFunEvent.name}</strong> rolou um D{lastFunEvent.sides}:{' '}
+                    <strong>{lastFunEvent.result}</strong>
+                  </>
+                )}
+                {lastFunEvent.kind === 'wheel' && (
+                  <>
+                    <strong>{lastFunEvent.name}</strong> girou a roleta:{' '}
+                    <strong>{lastFunEvent.winner}</strong>
+                  </>
+                )}
+              </span>
+              <button className="btn btn-secondary btn-sm" onClick={onDismissFunEvent}>
+                Ok
+              </button>
+            </div>
+          )}
+
           {joinRequests.length > 0 && (
             <div className="requests-bar">
               {joinRequests.map((req) => (
@@ -463,6 +504,13 @@ export function CallRoom({
         </button>
 
         <button
+          className={`ctrl-btn desktop-only ${funOpen ? 'active' : ''}`}
+          onClick={() => setFunOpen((v) => !v)}
+        >
+          Sorteios
+        </button>
+
+        <button
           className={`ctrl-btn desktop-only ${sidebar === 'chat' ? 'active' : ''}`}
           onClick={() => setSidebar((s) => (s === 'chat' ? 'none' : 'chat'))}
         >
@@ -531,6 +579,16 @@ export function CallRoom({
               }}
             >
               {myTag ? `Tag: ${myTag}` : 'Escolher tag de status'}
+            </button>
+
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setFunOpen(true);
+                setMobileMenuOpen(false);
+              }}
+            >
+              Roleta, Dados & Moeda
             </button>
 
             <button
@@ -647,6 +705,16 @@ export function CallRoom({
             )}
           </div>
         </div>
+      )}
+
+      {funOpen && (
+        <FunModal
+          lastEvent={lastFunEvent}
+          onFlipCoin={onFlipCoin}
+          onRollDice={onRollDice}
+          onSpinWheel={onSpinWheel}
+          onClose={() => setFunOpen(false)}
+        />
       )}
     </div>
   );

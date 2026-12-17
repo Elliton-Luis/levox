@@ -136,3 +136,26 @@ export function playDeniedSound(): void {
     { freq: 246.94, delay: 0.12, duration: 0.24, gain: 0.1 },
   ]);
 }
+
+export function playCoinSound(): void {
+  playTones([
+    { freq: 1174.66, delay: 0, duration: 0.08, gain: 0.08, type: 'triangle' },
+    { freq: 1567.98, delay: 0.07, duration: 0.18, gain: 0.09, type: 'triangle' },
+  ]);
+}
+
+export function playDiceSound(): void {
+  playTones([
+    { freq: 220, delay: 0, duration: 0.05, gain: 0.09, type: 'triangle' },
+    { freq: 290, delay: 0.07, duration: 0.05, gain: 0.09, type: 'triangle' },
+    { freq: 380, delay: 0.14, duration: 0.09, gain: 0.1, type: 'triangle' },
+  ]);
+}
+
+export function playWheelSound(): void {
+  playTones([
+    { freq: 523.25, delay: 0, duration: 0.1, gain: 0.09 },
+    { freq: 659.25, delay: 0.09, duration: 0.1, gain: 0.09 },
+    { freq: 783.99, delay: 0.18, duration: 0.22, gain: 0.11 },
+  ]);
+}

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Server } from 'node:http';
@@ -544,6 +545,67 @@ export function attachSignaling(server: Server): WebSocketServer {
         sender.tag = nextTag;
         broadcast(active, { type: 'peer-tag', peerId: sender.peerId, tag: nextTag }, sender.peerId);
         return;
+      }
+
+      if (type === 'fun-event') {
+        const kind = msg.kind;
+        if (kind === 'coin') {
+          const result = crypto.randomInt(0, 2) === 0 ? 'Cara' : 'Coroa';
+          broadcast(active, {
+            type: 'fun-event',
+            event: {
+              id: generateShortId(),
+              peerId: sender.peerId,
+              name: sender.name,
+              kind: 'coin',
+              result,
+              timestamp: Date.now(),
+            },
+          });
+          return;
+        }
+        if (kind === 'dice') {
+          const allowed = [4, 6, 8, 10, 12, 20, 100];
+          const rawSides = Number(msg.sides);
+          const sides = allowed.includes(rawSides) ? rawSides : 6;
+          const result = crypto.randomInt(1, sides + 1);
+          broadcast(active, {
+            type: 'fun-event',
+            event: {
+              id: generateShortId(),
+              peerId: sender.peerId,
+              name: sender.name,
+              kind: 'dice',
+              sides,
+              result,
+              timestamp: Date.now(),
+            },
+          });
+          return;
+        }
+        if (kind === 'wheel' && Array.isArray(msg.options)) {
+          const options = msg.options
+            .filter((o): o is string => typeof o === 'string')
+            .map((o) => o.trim().slice(0, 32))
+            .filter(Boolean)
+            .slice(0, 12);
+          if (options.length < 2) return;
+          const winnerIndex = crypto.randomInt(0, options.length);
+          broadcast(active, {
+            type: 'fun-event',
+            event: {
+              id: generateShortId(),
+              peerId: sender.peerId,
+              name: sender.name,
+              kind: 'wheel',
+              options,
+              winnerIndex,
+              winner: options[winnerIndex],
+              timestamp: Date.now(),
+            },
+          });
+          return;
+        }
       }
 
       if (type === 'chat-send') {
