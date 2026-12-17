@@ -958,3 +958,77 @@ button {
   justify-content: flex-start;
   width: 100%;
 }
+
+/* Floating Emoji Reactions */
+.reactions-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 35;
+}
+
+.floating-reaction {
+  position: absolute;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  animation: floatUp 2.2s ease-out forwards;
+}
+
+.floating-emoji {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.floating-author {
+  font-size: 0.7rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--overlay-pill);
+  color: var(--overlay-pill-text);
+  white-space: nowrap;
+}
+
+@keyframes floatUp {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(0) scale(0.75);
+  }
+  15% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(-28px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-240px) scale(0.95);
+  }
+}
+
+.emoji-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.emoji-btn {
+  height: 34px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, background-color 0.12s ease;
+}
+
+.emoji-btn:hover {
+  background: var(--surface-hover);
+  transform: scale(1.06);
+}

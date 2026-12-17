@@ -80,6 +80,16 @@ export interface BoardStroke {
   points: Array<[number, number]>;
 }
 
+export const REACTION_EMOJIS = ['👍', '😂', '🔥', '👏', '❤️', '💀', '👀', '🎉'] as const;
+
+export interface FloatingReaction {
+  id: string;
+  peerId: string;
+  name: string;
+  emoji: string;
+  leftPct: number;
+}
+
 export type FunEvent =
   | {
       id: string;

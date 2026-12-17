@@ -709,6 +709,21 @@ export class RoomDurableObject extends DurableObject {
       }
     }
 
+    if (type === 'reaction') {
+      const emoji = typeof msg.emoji === 'string' ? msg.emoji.trim().slice(0, 8) : '';
+      if (!emoji) return;
+      this.broadcast({
+        type: 'reaction',
+        reaction: {
+          id: randomHex(6),
+          peerId: att.peerId,
+          name: att.name,
+          emoji,
+        },
+      });
+      return;
+    }
+
     if (type === 'chat-send') {
       const rawText = typeof msg.text === 'string' ? msg.text.trim() : '';
       if (!rawText) return;

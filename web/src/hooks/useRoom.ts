@@ -12,6 +12,7 @@ import {
   playMicSound,
   playPeerJoinedSound,
   playPeerLeftSound,
+  playReactionSound,
   playScreenShareSound,
   playWheelSound,
 } from '../lib/sound';
@@ -24,6 +25,7 @@ import {
 import type {
   BoardStroke,
   ChatMessage,
+  FloatingReaction,
   FunEvent,
   JoinRequestItem,
   PeerInfo,
@@ -84,6 +86,7 @@ export function useRoom(roomId: string) {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [boardStrokes, setBoardStrokes] = useState<BoardStroke[]>([]);
   const [lastFunEvent, setLastFunEvent] = useState<FunEvent | null>(null);
+  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [joinRequests, setJoinRequests] = useState<JoinRequestItem[]>([]);
 
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -713,6 +716,20 @@ export function useRoom(roomId: string) {
           return;
         }
 
+        if (type === 'reaction') {
+          const r = msg.reaction as { id: string; peerId: string; name: string; emoji: string };
+          const item: FloatingReaction = {
+            ...r,
+            leftPct: 14 + Math.random() * 72,
+          };
+          playReactionSound();
+          setReactions((prev) => [...prev.slice(-18), item]);
+          setTimeout(() => {
+            setReactions((prev) => prev.filter((x) => x.id !== item.id));
+          }, 2300);
+          return;
+        }
+
         if (type === 'join-request') {
           const req = msg.request as JoinRequestItem;
           setJoinRequests((prev) => {
@@ -765,6 +782,7 @@ export function useRoom(roomId: string) {
     setChatMessages([]);
     setBoardStrokes([]);
     setLastFunEvent(null);
+    setReactions([]);
     setJoinRequests([]);
     setMyTagState('');
     setPhase('lobby');
@@ -835,6 +853,13 @@ export function useRoom(roomId: string) {
     setLastFunEvent(null);
   }, []);
 
+  const sendReaction = useCallback(
+    (emoji: string) => {
+      sendWs({ type: 'reaction', emoji });
+    },
+    [sendWs]
+  );
+
   const decideJoinRequest = useCallback(
     (requestId: string, approve: boolean) => {
       sendWs({ type: 'decide-join', requestId, approve });
@@ -877,6 +902,7 @@ export function useRoom(roomId: string) {
     chatMessages,
     boardStrokes,
     lastFunEvent,
+    reactions,
     joinRequests,
     audioEnabled,
     videoEnabled,
@@ -902,6 +928,7 @@ export function useRoom(roomId: string) {
     rollDice,
     spinWheel,
     dismissFunEvent,
+    sendReaction,
     decideJoinRequest,
     toggleRequireApproval,
     revokeMember,

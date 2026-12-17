@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  REACTION_EMOJIS,
   ROOM_TAGS,
   type BoardStroke,
   type ChatMessage,
+  type FloatingReaction,
   type FunEvent,
   type JoinRequestItem,
   type PeerInfo,
@@ -27,6 +29,7 @@ interface CallRoomProps {
   chatMessages: ChatMessage[];
   boardStrokes: BoardStroke[];
   lastFunEvent: FunEvent | null;
+  reactions: FloatingReaction[];
   joinRequests: JoinRequestItem[];
   audioEnabled: boolean;
   videoEnabled: boolean;
@@ -50,6 +53,7 @@ interface CallRoomProps {
   onRollDice: (sides: number) => void;
   onSpinWheel: (options: string[]) => void;
   onDismissFunEvent: () => void;
+  onSendReaction: (emoji: string) => void;
   onDecideJoin: (requestId: string, approve: boolean) => void;
   onToggleRequireApproval: (next: boolean) => void;
   onRevokeMember: (memberId: string) => void;
@@ -69,6 +73,7 @@ export function CallRoom({
   chatMessages,
   boardStrokes,
   lastFunEvent,
+  reactions,
   joinRequests,
   audioEnabled,
   videoEnabled,
@@ -92,6 +97,7 @@ export function CallRoom({
   onRollDice,
   onSpinWheel,
   onDismissFunEvent,
+  onSendReaction,
   onDecideJoin,
   onToggleRequireApproval,
   onRevokeMember,
@@ -211,6 +217,21 @@ export function CallRoom({
       </header>
 
       <div className="call-body">
+        {reactions.length > 0 && (
+          <div className="reactions-layer" aria-hidden="true">
+            {reactions.map((r) => (
+              <div
+                key={r.id}
+                className="floating-reaction"
+                style={{ left: `${r.leftPct}%` }}
+              >
+                <span className="floating-emoji">{r.emoji}</span>
+                <span className="floating-author">{r.name}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
         <main className="stage">
           {lastFunEvent && (
             <div className="fun-banner">
@@ -510,6 +531,20 @@ export function CallRoom({
             <>
               <div className="more-backdrop" onClick={() => setMoreMenuOpen(false)} />
               <div className="more-popover">
+                <div className="emoji-strip">
+                  {REACTION_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className="emoji-btn"
+                      onClick={() => {
+                        onSendReaction(emoji);
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
                 <button
                   className={`btn btn-sm ${boardOpen ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => {
@@ -576,6 +611,21 @@ export function CallRoom({
               >
                 Fechar
               </button>
+            </div>
+
+            <div className="emoji-strip">
+              {REACTION_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  className="emoji-btn"
+                  onClick={() => {
+                    onSendReaction(emoji);
+                  }}
+                >
+                  {emoji}
+                </button>
+              ))}
             </div>
 
             <button

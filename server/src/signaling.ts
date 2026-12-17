@@ -608,6 +608,21 @@ export function attachSignaling(server: Server): WebSocketServer {
         }
       }
 
+      if (type === 'reaction') {
+        const emoji = typeof msg.emoji === 'string' ? msg.emoji.trim().slice(0, 8) : '';
+        if (!emoji) return;
+        broadcast(active, {
+          type: 'reaction',
+          reaction: {
+            id: generateShortId(),
+            peerId: sender.peerId,
+            name: sender.name,
+            emoji,
+          },
+        });
+        return;
+      }
+
       if (type === 'chat-send') {
         const rawText = typeof msg.text === 'string' ? msg.text.trim() : '';
         if (!rawText) return;

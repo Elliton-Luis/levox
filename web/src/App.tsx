@@ -160,6 +160,7 @@ function RoomView({
         chatMessages={room.chatMessages}
         boardStrokes={room.boardStrokes}
         lastFunEvent={room.lastFunEvent}
+        reactions={room.reactions}
         joinRequests={room.joinRequests}
         audioEnabled={room.audioEnabled}
         videoEnabled={room.videoEnabled}
@@ -183,6 +184,7 @@ function RoomView({
         onRollDice={room.rollDice}
         onSpinWheel={room.spinWheel}
         onDismissFunEvent={room.dismissFunEvent}
+        onSendReaction={room.sendReaction}
         onDecideJoin={room.decideJoinRequest}
         onToggleRequireApproval={room.toggleRequireApproval}
         onRevokeMember={room.revokeMember}
