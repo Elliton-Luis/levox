@@ -4,6 +4,8 @@ interface VideoTileProps {
   name: string;
   isLocal?: boolean;
   isOwner?: boolean;
+  isPinned?: boolean;
+  onTogglePin?: () => void;
   tag?: string;
   tabHidden?: boolean;
   audioEnabled: boolean;
@@ -23,6 +25,8 @@ export function VideoTile({
   name,
   isLocal,
   isOwner,
+  isPinned = false,
+  onTogglePin,
   tag,
   tabHidden = false,
   audioEnabled,
@@ -79,6 +83,17 @@ export function VideoTile({
       {!isLocal && <audio ref={screenAudioRef} autoPlay playsInline />}
 
       {tag && <span className="tile-tag">{tag}</span>}
+
+      {onTogglePin && (
+        <button
+          type="button"
+          className={`tile-pin-btn ${isPinned ? 'pinned' : ''}`}
+          onClick={onTogglePin}
+          title={isPinned ? 'Desafixar' : 'Fixar em destaque'}
+        >
+          {isPinned ? 'Fixado' : 'Fixar'}
+        </button>
+      )}
 
       <div className="tile-footer">
         <span className="tile-name">

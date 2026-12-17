@@ -56,6 +56,7 @@ interface CallRoomProps {
   onSendReaction: (emoji: string) => void;
   onDecideJoin: (requestId: string, approve: boolean) => void;
   onToggleRequireApproval: (next: boolean) => void;
+  onKickMember: (peerId: string) => void;
   onRevokeMember: (memberId: string) => void;
   onLeave: () => void;
 }
@@ -100,6 +101,7 @@ export function CallRoom({
   onSendReaction,
   onDecideJoin,
   onToggleRequireApproval,
+  onKickMember,
   onRevokeMember,
   onLeave,
 }: CallRoomProps) {
@@ -109,6 +111,10 @@ export function CallRoom({
   const [funOpen, setFunOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pinnedTarget, setPinnedTarget] = useState<{
+    kind: 'camera' | 'screen';
+    peerId: string;
+  } | null>(null);
   const [tabHidden, setTabHidden] = useState(() => document.hidden);
   const [unreadCount, setUnreadCount] = useState(0);
   const [chatInput, setChatInput] = useState('');
@@ -128,6 +134,11 @@ export function CallRoom({
   const remoteSharer = peers.find(
     (p) => p.screenEnabled && remoteStreams[p.peerId]?.screenStream
   );
+  const activeScreenSharerId = remoteSharer
+    ? remoteSharer.peerId
+    : screenEnabled
+      ? 'local'
+      : '';
   const activeScreenStream =
     remoteSharer
       ? remoteStreams[remoteSharer.peerId]?.screenStream ?? null
@@ -139,6 +150,26 @@ export function CallRoom({
     : screenEnabled
       ? 'Você está compartilhando sua tela'
       : '';
+
+  // Clear pin if the pinned peer left or stopped sharing screen
+  const validPin = (() => {
+    if (!pinnedTarget) return null;
+    if (pinnedTarget.kind === 'screen') {
+      if (!activeScreenStream) return null;
+      return pinnedTarget;
+    }
+    if (pinnedTarget.peerId === 'local') return pinnedTarget;
+    const exists = peers.some((p) => p.peerId === pinnedTarget.peerId);
+    return exists ? pinnedTarget : null;
+  })();
+
+  const pinnedCameraPeer =
+    validPin?.kind === 'camera' && validPin.peerId !== 'local'
+      ? peers.find((p) => p.peerId === validPin.peerId) ?? null
+      : null;
+
+  const showStageMode =
+    !boardOpen && (Boolean(validPin) || Boolean(activeScreenStream));
 
   useEffect(() => {
     if (remoteSharer && activeScreenStream) {
@@ -328,36 +359,94 @@ export function CallRoom({
                 ))}
               </div>
             </div>
-          ) : activeScreenStream ? (
+          ) : showStageMode ? (
             <div className="screen-layout">
-              <div className="screen-main">
-                <video ref={screenVideoRef} autoPlay playsInline muted />
-                <span className="screen-label">{activeScreenOwner}</span>
-              </div>
+              {validPin?.kind === 'camera' ? (
+                <div className="screen-main" style={{ background: 'var(--surface)' }}>
+                  {validPin.peerId === 'local' ? (
+                    <VideoTile
+                      name={myName}
+                      isLocal
+                      isOwner={isOwner}
+                      isPinned
+                      onTogglePin={() => setPinnedTarget(null)}
+                      tag={myTag}
+                      audioEnabled={audioEnabled}
+                      videoEnabled={videoEnabled}
+                      videoStream={localCameraStream}
+                    />
+                  ) : pinnedCameraPeer ? (
+                    <VideoTile
+                      name={pinnedCameraPeer.name}
+                      isOwner={pinnedCameraPeer.isOwner}
+                      isPinned
+                      onTogglePin={() => setPinnedTarget(null)}
+                      tag={pinnedCameraPeer.tag}
+                      tabHidden={tabHidden}
+                      audioEnabled={pinnedCameraPeer.audioEnabled}
+                      videoEnabled={pinnedCameraPeer.videoEnabled}
+                      videoStream={remoteStreams[pinnedCameraPeer.peerId]?.cameraStream ?? null}
+                      audioStream={remoteStreams[pinnedCameraPeer.peerId]?.audioStream ?? null}
+                      screenAudioStream={
+                        remoteStreams[pinnedCameraPeer.peerId]?.screenAudioStream ?? null
+                      }
+                    />
+                  ) : null}
+                </div>
+              ) : (
+                <div className="screen-main">
+                  <video ref={screenVideoRef} autoPlay playsInline muted />
+                  <span className="screen-label">{activeScreenOwner}</span>
+                  {activeScreenSharerId && (
+                    <button
+                      type="button"
+                      className={`tile-pin-btn ${validPin?.kind === 'screen' ? 'pinned' : ''}`}
+                      onClick={() =>
+                        setPinnedTarget((cur) =>
+                          cur?.kind === 'screen'
+                            ? null
+                            : { kind: 'screen', peerId: activeScreenSharerId }
+                        )
+                      }
+                    >
+                      {validPin?.kind === 'screen' ? 'Fixado' : 'Fixar'}
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="strip-grid">
-                <VideoTile
-                  name={myName}
-                  isLocal
-                  isOwner={isOwner}
-                  tag={myTag}
-                  audioEnabled={audioEnabled}
-                  videoEnabled={videoEnabled}
-                  videoStream={localCameraStream}
-                />
-                {peers.map((peer) => (
+                {!(validPin?.kind === 'camera' && validPin.peerId === 'local') && (
                   <VideoTile
-                    key={peer.peerId}
-                    name={peer.name}
-                    isOwner={peer.isOwner}
-                    tag={peer.tag}
-                    tabHidden={tabHidden}
-                    audioEnabled={peer.audioEnabled}
-                    videoEnabled={peer.videoEnabled}
-                    videoStream={remoteStreams[peer.peerId]?.cameraStream ?? null}
-                    audioStream={remoteStreams[peer.peerId]?.audioStream ?? null}
-                    screenAudioStream={remoteStreams[peer.peerId]?.screenAudioStream ?? null}
+                    name={myName}
+                    isLocal
+                    isOwner={isOwner}
+                    isPinned={false}
+                    onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: 'local' })}
+                    tag={myTag}
+                    audioEnabled={audioEnabled}
+                    videoEnabled={videoEnabled}
+                    videoStream={localCameraStream}
                   />
-                ))}
+                )}
+                {peers
+                  .filter((p) => !(validPin?.kind === 'camera' && validPin.peerId === p.peerId))
+                  .map((peer) => (
+                    <VideoTile
+                      key={peer.peerId}
+                      name={peer.name}
+                      isOwner={peer.isOwner}
+                      isPinned={false}
+                      onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: peer.peerId })}
+                      tag={peer.tag}
+                      tabHidden={tabHidden}
+                      audioEnabled={peer.audioEnabled}
+                      videoEnabled={peer.videoEnabled}
+                      videoStream={remoteStreams[peer.peerId]?.cameraStream ?? null}
+                      audioStream={remoteStreams[peer.peerId]?.audioStream ?? null}
+                      screenAudioStream={remoteStreams[peer.peerId]?.screenAudioStream ?? null}
+                    />
+                  ))}
               </div>
             </div>
           ) : (
@@ -366,6 +455,8 @@ export function CallRoom({
                 name={myName}
                 isLocal
                 isOwner={isOwner}
+                isPinned={false}
+                onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: 'local' })}
                 tag={myTag}
                 audioEnabled={audioEnabled}
                 videoEnabled={videoEnabled}
@@ -376,6 +467,8 @@ export function CallRoom({
                   key={peer.peerId}
                   name={peer.name}
                   isOwner={peer.isOwner}
+                  isPinned={false}
+                  onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: peer.peerId })}
                   tag={peer.tag}
                   tabHidden={tabHidden}
                   audioEnabled={peer.audioEnabled}
@@ -474,12 +567,22 @@ export function CallRoom({
                       {p.name} {p.isOwner && <span className="badge badge-owner">Dono</span>}
                     </span>
                     {isOwner && !p.isOwner && (
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => onRevokeMember(p.memberId)}
-                      >
-                        Revogar
-                      </button>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onKickMember(p.peerId)}
+                          title="Remove da chamada agora (pode pedir para entrar depois)"
+                        >
+                          Expulsar
+                        </button>
+                        <button
+                          className="btn btn-danger btn-sm"
+                          onClick={() => onRevokeMember(p.memberId)}
+                          title="Remove e bloqueia o acesso permanentemente"
+                        >
+                          Revogar
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}

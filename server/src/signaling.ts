@@ -687,6 +687,22 @@ export function attachSignaling(server: Server): WebSocketServer {
         return;
       }
 
+      if (type === 'owner-kick') {
+        if (!sender.isOwner) return;
+        const targetPeerId = typeof msg.peerId === 'string' ? msg.peerId : '';
+        if (!targetPeerId || targetPeerId === sender.peerId) return;
+
+        const target = active.participants.get(targetPeerId);
+        if (target && !target.isOwner) {
+          send(target.ws, {
+            type: 'kicked',
+            reason: 'Você foi expulso da sala pelo dono.',
+          });
+          target.ws.close(4002, 'Kicked');
+        }
+        return;
+      }
+
       if (type === 'owner-revoke') {
         if (!sender.isOwner) return;
         const targetMemberId = typeof msg.memberId === 'string' ? msg.memberId : '';

@@ -1032,3 +1032,41 @@ button {
   background: var(--surface-hover);
   transform: scale(1.06);
 }
+
+/* Pin button on VideoTile and Screen Share */
+.tile-pin-btn {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background: var(--overlay-pill);
+  color: var(--overlay-pill-text);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  opacity: 0.82;
+  z-index: 5;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.tile-pin-btn:hover {
+  opacity: 1;
+}
+
+.tile-pin-btn.pinned {
+  background: var(--primary);
+  color: var(--primary-text);
+  opacity: 1;
+}
+
+.screen-main > .tile {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+
+.screen-main > .tile-pin-btn {
+  left: auto;
+  right: 10px;
+}

@@ -801,6 +801,23 @@ export class RoomDurableObject extends DurableObject {
       return;
     }
 
+    if (type === 'owner-kick') {
+      if (!att.isOwner) return;
+      const targetPeerId = typeof msg.peerId === 'string' ? msg.peerId : '';
+      if (!targetPeerId || targetPeerId === att.peerId) return;
+
+      for (const p of this.getParticipants()) {
+        if (p.att.peerId === targetPeerId && !p.att.isOwner) {
+          this.send(p.ws, {
+            type: 'kicked',
+            reason: 'Você foi expulso da sala pelo dono.',
+          });
+          p.ws.close(4002, 'Kicked');
+        }
+      }
+      return;
+    }
+
     if (type === 'owner-revoke') {
       if (!att.isOwner) return;
       const targetMemberId = typeof msg.memberId === 'string' ? msg.memberId : '';

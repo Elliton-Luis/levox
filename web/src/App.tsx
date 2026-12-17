@@ -187,6 +187,7 @@ function RoomView({
         onSendReaction={room.sendReaction}
         onDecideJoin={room.decideJoinRequest}
         onToggleRequireApproval={room.toggleRequireApproval}
+        onKickMember={room.kickMember}
         onRevokeMember={room.revokeMember}
         onLeave={room.leaveRoom}
       />

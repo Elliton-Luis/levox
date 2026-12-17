@@ -571,7 +571,7 @@ export function useRoom(roomId: string) {
           return;
         }
 
-        if (type === 'join-denied' || type === 'revoked') {
+        if (type === 'join-denied' || type === 'revoked' || type === 'kicked') {
           playDeniedSound();
           setErrorMsg((msg.reason as string) || 'Acesso negado.');
           setPhase('denied');
@@ -874,6 +874,13 @@ export function useRoom(roomId: string) {
     [sendWs]
   );
 
+  const kickMember = useCallback(
+    (peerId: string) => {
+      sendWs({ type: 'owner-kick', peerId });
+    },
+    [sendWs]
+  );
+
   const revokeMember = useCallback(
     (memberId: string) => {
       sendWs({ type: 'owner-revoke', memberId });
@@ -931,6 +938,7 @@ export function useRoom(roomId: string) {
     sendReaction,
     decideJoinRequest,
     toggleRequireApproval,
+    kickMember,
     revokeMember,
   };
 }
