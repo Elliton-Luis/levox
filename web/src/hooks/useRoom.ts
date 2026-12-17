@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiUrl, wsUrl } from '../lib/config';
+import { playKnockSound } from '../lib/sound';
 import {
   applySenderLimits,
   getScreenQualitySpec,
@@ -637,6 +638,9 @@ export function useRoom(roomId: string) {
           const req = msg.request as JoinRequestItem;
           setJoinRequests((prev) => {
             const exists = prev.some((r) => r.requestId === req.requestId);
+            if (!exists) {
+              playKnockSound();
+            }
             return exists
               ? prev.map((r) => (r.requestId === req.requestId ? req : r))
               : [...prev, req];
