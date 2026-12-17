@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiUrl, wsUrl } from '../lib/config';
 import {
   applySenderLimits,
   getScreenQualitySpec,
@@ -480,7 +481,7 @@ export function useRoom(roomId: string) {
       setPhase('connecting');
 
       try {
-        const res = await fetch('/api/ice-servers');
+        const res = await fetch(apiUrl('/api/ice-servers'));
         if (res.ok) {
           const data = (await res.json()) as { iceServers?: RTCIceServer[] };
           if (data.iceServers?.length) {
@@ -494,10 +495,7 @@ export function useRoom(roomId: string) {
       if (startAudio) await toggleAudio(true);
       if (startVideo) await toggleVideo(true);
 
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(
-        `${protocol}//${window.location.host}/ws?roomId=${encodeURIComponent(roomId)}`
-      );
+      const ws = new WebSocket(wsUrl(roomId));
       wsRef.current = ws;
 
       ws.onopen = () => {

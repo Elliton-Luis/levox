@@ -96,18 +96,38 @@ async function getIceServers(env: Env): Promise<IceServerConfig[]> {
   return DEFAULT_STUN;
 }
 
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+function withCors(res: Response): Response {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(CORS_HEADERS)) {
+    headers.set(k, v);
+  }
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
 
+    if (request.method === 'OPTIONS' && pathname.startsWith('/api/')) {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
     if (request.method === 'GET' && pathname === '/api/health') {
-      return Response.json({ ok: true, runtime: 'cloudflare-worker' });
+      return withCors(Response.json({ ok: true, runtime: 'cloudflare-worker' }));
     }
 
     if (request.method === 'GET' && pathname === '/api/ice-servers') {
       const iceServers = await getIceServers(env);
-      return Response.json({ iceServers }, { headers: { 'Cache-Control': 'no-store' } });
+      return withCors(
+        Response.json({ iceServers }, { headers: { 'Cache-Control': 'no-store' } })
+      );
     }
 
     if (request.method === 'POST' && pathname === '/api/rooms') {
@@ -129,29 +149,32 @@ export default {
 
         if (!doRes.ok) {
           const detail = await doRes.text().catch(() => '');
-          return Response.json(
-            { error: 'DO init failed', status: doRes.status, detail },
-            { status: 500 }
+          return withCors(
+            Response.json({ error: 'DO init failed', status: doRes.status, detail }, { status: 500 })
           );
         }
 
-        return Response.json(
-          { roomId, name: cleanName, ownerToken },
-          { status: 201, headers: { 'Cache-Control': 'no-store' } }
+        return withCors(
+          Response.json(
+            { roomId, name: cleanName, ownerToken },
+            { status: 201, headers: { 'Cache-Control': 'no-store' } }
+          )
         );
       } catch (err) {
-        return Response.json(
-          { error: err instanceof Error ? err.message : 'Unknown error' },
-          { status: 500 }
+        return withCors(
+          Response.json(
+            { error: err instanceof Error ? err.message : 'Unknown error' },
+            { status: 500 }
+          )
         );
       }
     }
 
     if (request.method === 'GET' && pathname.startsWith('/api/rooms/')) {
       const roomId = pathname.slice('/api/rooms/'.length).split('/')[0];
-      if (!roomId) return Response.json({ exists: false }, { status: 404 });
+      if (!roomId) return withCors(Response.json({ exists: false }, { status: 404 }));
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
-      return stub.fetch('https://do.internal/info');
+      return withCors(await stub.fetch('https://do.internal/info'));
     }
 
     if (pathname === '/ws') {

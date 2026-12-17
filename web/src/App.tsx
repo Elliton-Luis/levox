@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CallRoom } from './components/CallRoom';
 import { saveOwnerToken, useRoom } from './hooks/useRoom';
+import { apiUrl } from './lib/config';
 
 const NAME_STORAGE_KEY = 'streamfree_display_name';
 
@@ -20,7 +21,7 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
     setCreating(true);
     setError('');
     try {
-      const res = await fetch('/api/rooms', {
+      const res = await fetch(apiUrl('/api/rooms'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: roomTitle }),
@@ -103,7 +104,7 @@ function RoomView({ roomId, onBackHome }: { roomId: string; onBackHome: () => vo
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/rooms/${encodeURIComponent(roomId)}`)
+    fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}`))
       .then(async (res) => {
         if (!res.ok) return { exists: false };
         return res.json();
