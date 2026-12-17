@@ -27,10 +27,10 @@ export type RoomConnectionPhase =
 
 interface PeerSlot {
   pc: RTCPeerConnection;
-  micSender: RTCRtpSender;
-  cameraSender: RTCRtpSender;
-  screenSender: RTCRtpSender;
-  screenAudioSender: RTCRtpSender;
+  micSender: RTCRtpSender | null;
+  cameraSender: RTCRtpSender | null;
+  screenSender: RTCRtpSender | null;
+  screenAudioSender: RTCRtpSender | null;
   pendingIce: RTCIceCandidateInit[];
   remoteDescSet: boolean;
 }
@@ -144,6 +144,26 @@ export function useRoom(roomId: string) {
     setRemoteStreams({});
   }, []);
 
+  const attachLocalTracksToSlot = useCallback(async (slot: PeerSlot) => {
+    if (micTrackRef.current && slot.micSender) {
+      await slot.micSender.replaceTrack(micTrackRef.current);
+      await applySenderLimits(slot.micSender, 48_000, 'high');
+    }
+    if (cameraTrackRef.current && slot.cameraSender) {
+      await slot.cameraSender.replaceTrack(cameraTrackRef.current);
+      const spec = getVideoQualitySpec(videoQualityRef.current, participantCountRef.current);
+      await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
+    }
+    if (screenVideoTrackRef.current && slot.screenSender) {
+      await slot.screenSender.replaceTrack(screenVideoTrackRef.current);
+      await applySenderLimits(slot.screenSender, 900_000, 'medium');
+    }
+    if (screenAudioTrackRef.current && slot.screenAudioSender) {
+      await slot.screenAudioSender.replaceTrack(screenAudioTrackRef.current);
+      await applySenderLimits(slot.screenAudioSender, 64_000, 'medium');
+    }
+  }, []);
+
   const createPeerSlot = useCallback(
     (remotePeerId: string, isInitiator: boolean): PeerSlot => {
       const existing = peerSlotsRef.current.get(remotePeerId);
@@ -151,40 +171,24 @@ export function useRoom(roomId: string) {
 
       const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
 
-      // Fixed 4 transceivers: 0=mic, 1=camera, 2=screen, 3=screenAudio
-      // Eliminates mid-call renegotiation when toggling mic/camera/screen
-      const micT = pc.addTransceiver('audio', { direction: 'sendrecv' });
-      const camT = pc.addTransceiver('video', { direction: 'sendrecv' });
-      const scrT = pc.addTransceiver('video', { direction: 'sendrecv' });
-      const scrAudT = pc.addTransceiver('audio', { direction: 'sendrecv' });
-
       const slot: PeerSlot = {
         pc,
-        micSender: micT.sender,
-        cameraSender: camT.sender,
-        screenSender: scrT.sender,
-        screenAudioSender: scrAudT.sender,
+        micSender: null,
+        cameraSender: null,
+        screenSender: null,
+        screenAudioSender: null,
         pendingIce: [],
         remoteDescSet: false,
       };
 
-      // Attach currently active local tracks immediately
-      if (micTrackRef.current) {
-        void slot.micSender.replaceTrack(micTrackRef.current);
-        void applySenderLimits(slot.micSender, 48_000, 'high');
-      }
-      if (cameraTrackRef.current) {
-        void slot.cameraSender.replaceTrack(cameraTrackRef.current);
-        const spec = getVideoQualitySpec(videoQualityRef.current, participantCountRef.current);
-        void applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
-      }
-      if (screenVideoTrackRef.current) {
-        void slot.screenSender.replaceTrack(screenVideoTrackRef.current);
-        void applySenderLimits(slot.screenSender, 900_000, 'medium');
-      }
-      if (screenAudioTrackRef.current) {
-        void slot.screenAudioSender.replaceTrack(screenAudioTrackRef.current);
-        void applySenderLimits(slot.screenAudioSender, 64_000, 'medium');
+      if (isInitiator) {
+        // Fixed 4 transceivers: 0=mic, 1=camera, 2=screen, 3=screenAudio
+        // Answerer binds to these same 4 transceivers created by setRemoteDescription(offer)
+        slot.micSender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender;
+        slot.cameraSender = pc.addTransceiver('video', { direction: 'sendrecv' }).sender;
+        slot.screenSender = pc.addTransceiver('video', { direction: 'sendrecv' }).sender;
+        slot.screenAudioSender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender;
+        void attachLocalTracksToSlot(slot);
       }
 
       pc.onicecandidate = (event) => {
@@ -247,7 +251,7 @@ export function useRoom(roomId: string) {
 
       return slot;
     },
-    [sendWs]
+    [attachLocalTracksToSlot, sendWs]
   );
 
   const handleSignal = useCallback(
@@ -262,15 +266,22 @@ export function useRoom(roomId: string) {
           if (data.sdp.type === 'offer') {
             await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
             slot.remoteDescSet = true;
+
+            // Bind senders to the 4 transceivers created by the remote offer
+            const transceivers = pc.getTransceivers();
+            for (const t of transceivers) {
+              t.direction = 'sendrecv';
+            }
+            slot.micSender = transceivers[0]?.sender ?? null;
+            slot.cameraSender = transceivers[1]?.sender ?? null;
+            slot.screenSender = transceivers[2]?.sender ?? null;
+            slot.screenAudioSender = transceivers[3]?.sender ?? null;
+            await attachLocalTracksToSlot(slot);
+
             for (const c of slot.pendingIce) {
               await pc.addIceCandidate(new RTCIceCandidate(c));
             }
             slot.pendingIce = [];
-
-            // Ensure all transceivers are sendrecv before creating answer
-            for (const t of pc.getTransceivers()) {
-              t.direction = 'sendrecv';
-            }
 
             const answer = await pc.createAnswer();
             if (answer.sdp) {
@@ -301,7 +312,7 @@ export function useRoom(roomId: string) {
         console.error('Signal handling error:', err);
       }
     },
-    [createPeerSlot, sendWs]
+    [attachLocalTracksToSlot, createPeerSlot, sendWs]
   );
 
   const toggleAudio = useCallback(
@@ -319,7 +330,7 @@ export function useRoom(roomId: string) {
           const track = stream.getAudioTracks()[0];
           micTrackRef.current = track;
           for (const slot of peerSlotsRef.current.values()) {
-            await slot.micSender.replaceTrack(track);
+            await slot.micSender?.replaceTrack(track);
             await applySenderLimits(slot.micSender, 48_000, 'high');
           }
           audioEnabledRef.current = true;
@@ -334,7 +345,7 @@ export function useRoom(roomId: string) {
           micTrackRef.current = null;
         }
         for (const slot of peerSlotsRef.current.values()) {
-          await slot.micSender.replaceTrack(null);
+          await slot.micSender?.replaceTrack(null);
         }
         audioEnabledRef.current = false;
         setAudioEnabled(false);
@@ -363,7 +374,7 @@ export function useRoom(roomId: string) {
           setLocalCameraStream(new MediaStream([track]));
 
           for (const slot of peerSlotsRef.current.values()) {
-            await slot.cameraSender.replaceTrack(track);
+            await slot.cameraSender?.replaceTrack(track);
             await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
           }
           videoEnabledRef.current = true;
@@ -379,7 +390,7 @@ export function useRoom(roomId: string) {
         }
         setLocalCameraStream(null);
         for (const slot of peerSlotsRef.current.values()) {
-          await slot.cameraSender.replaceTrack(null);
+          await slot.cameraSender?.replaceTrack(null);
         }
         videoEnabledRef.current = false;
         setVideoEnabled(false);
@@ -401,8 +412,8 @@ export function useRoom(roomId: string) {
     }
     setLocalScreenStream(null);
     for (const slot of peerSlotsRef.current.values()) {
-      await slot.screenSender.replaceTrack(null);
-      await slot.screenAudioSender.replaceTrack(null);
+      await slot.screenSender?.replaceTrack(null);
+      await slot.screenAudioSender?.replaceTrack(null);
     }
     screenEnabledRef.current = false;
     setScreenEnabled(false);
@@ -440,10 +451,10 @@ export function useRoom(roomId: string) {
       setLocalScreenStream(new MediaStream([vTrack]));
 
       for (const slot of peerSlotsRef.current.values()) {
-        await slot.screenSender.replaceTrack(vTrack);
+        await slot.screenSender?.replaceTrack(vTrack);
         await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium');
         if (aTrack) {
-          await slot.screenAudioSender.replaceTrack(aTrack);
+          await slot.screenAudioSender?.replaceTrack(aTrack);
           await applySenderLimits(slot.screenAudioSender, 64_000, 'medium');
         }
       }
