@@ -875,7 +875,7 @@ export function CallRoom({
 
             <div className="quality-control">
               <div className="quality-label">
-                <span>Resolução (Câmera & Tela)</span>
+                <span>Resolução da Câmera</span>
                 <strong>
                   {Math.max(42, Math.round((streamQuality.height * 16) / 9))}×{streamQuality.height}px
                   {streamQuality.height <= 48 ? ' (Batata)' : streamQuality.height >= 1080 ? ' (Full HD)' : ''}
@@ -899,6 +899,9 @@ export function CallRoom({
                 <span>24px</span>
                 <span>1080p</span>
               </div>
+              <p className="muted" style={{ fontSize: '0.75rem' }}>
+                A apresentação de tela sempre mantém no mínimo 720p · 15fps para continuar legível.
+              </p>
             </div>
 
             <div className="quality-control">

@@ -378,7 +378,7 @@ button {
 }
 
 .strip-grid {
-  height: 132px;
+  height: 112px;
   display: flex;
   gap: 10px;
   overflow-x: auto;
@@ -386,9 +386,20 @@ button {
 }
 
 .strip-grid .tile {
-  min-width: 185px;
-  max-width: 210px;
+  min-width: 160px;
+  max-width: 185px;
   height: 100%;
+}
+
+@media (max-width: 720px) {
+  .strip-grid {
+    height: 92px;
+  }
+
+  .strip-grid .tile {
+    min-width: 132px;
+    max-width: 150px;
+  }
 }
 
 /* Normal Video Grid */

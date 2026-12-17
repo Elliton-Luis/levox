@@ -18,6 +18,7 @@ import {
 } from '../lib/sound';
 import {
   applySenderLimits,
+  getScreenQualitySpec,
   getStreamQualitySpec,
   optimizeSdpForVoice,
 } from '../lib/webrtc';
@@ -164,23 +165,25 @@ export function useRoom(roomId: string) {
   }, []);
 
   const attachLocalTracksToSlot = useCallback(async (slot: PeerSlot) => {
-    const spec = getStreamQualitySpec(streamQualityRef.current);
+    const camSpec = getStreamQualitySpec(streamQualityRef.current);
+    const scrSpec = getScreenQualitySpec(streamQualityRef.current);
     if (micTrackRef.current && slot.micSender) {
       await slot.micSender.replaceTrack(micTrackRef.current);
       await applySenderLimits(slot.micSender, 48_000, 'high');
     }
     if (cameraTrackRef.current && slot.cameraSender) {
       await slot.cameraSender.replaceTrack(cameraTrackRef.current);
-      await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium', {
-        maxFramerate: spec.frameRate,
-        targetHeight: spec.height,
+      await applySenderLimits(slot.cameraSender, camSpec.maxBitrateBps, 'medium', {
+        maxFramerate: camSpec.frameRate,
+        targetHeight: camSpec.height,
       });
     }
     if (screenVideoTrackRef.current && slot.screenSender) {
       await slot.screenSender.replaceTrack(screenVideoTrackRef.current);
-      await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium', {
-        maxFramerate: spec.frameRate,
-        targetHeight: spec.height,
+      await applySenderLimits(slot.screenSender, scrSpec.maxBitrateBps, 'medium', {
+        maxFramerate: scrSpec.frameRate,
+        targetHeight: scrSpec.height,
+        degradationPreference: 'maintain-resolution',
       });
     }
     if (screenAudioTrackRef.current && slot.screenAudioSender) {
@@ -461,7 +464,7 @@ export function useRoom(roomId: string) {
       return;
     }
     try {
-      const spec = getStreamQualitySpec(streamQualityRef.current);
+      const spec = getScreenQualitySpec(streamQualityRef.current);
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           width: { ideal: spec.width },
@@ -474,7 +477,7 @@ export function useRoom(roomId: string) {
       const vTrack = stream.getVideoTracks()[0];
       const aTrack = stream.getAudioTracks()[0] || null;
       if ('contentHint' in vTrack) {
-        vTrack.contentHint = spec.frameRate >= 24 ? 'motion' : 'detail';
+        vTrack.contentHint = 'detail';
       }
 
       vTrack.onended = () => {
@@ -490,6 +493,7 @@ export function useRoom(roomId: string) {
         await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium', {
           maxFramerate: spec.frameRate,
           targetHeight: spec.height,
+          degradationPreference: 'maintain-resolution',
         });
         if (aTrack) {
           await slot.screenAudioSender?.replaceTrack(aTrack);
@@ -512,32 +516,45 @@ export function useRoom(roomId: string) {
     };
     streamQualityRef.current = clamped;
     setStreamQuality(clamped);
-    const spec = getStreamQualitySpec(clamped);
+    const camSpec = getStreamQualitySpec(clamped);
+    const scrSpec = getScreenQualitySpec(clamped);
 
-    for (const track of [cameraTrackRef.current, screenVideoTrackRef.current]) {
-      if (!track) continue;
+    if (cameraTrackRef.current) {
       try {
-        await track.applyConstraints({
-          width: { ideal: spec.width },
-          height: { ideal: spec.height },
-          frameRate: { ideal: spec.frameRate, max: spec.frameRate },
+        await cameraTrackRef.current.applyConstraints({
+          width: { ideal: camSpec.width },
+          height: { ideal: camSpec.height },
+          frameRate: { ideal: camSpec.frameRate, max: camSpec.frameRate },
         });
       } catch {
         // Ignore if device rejects dynamic constraints; sender scaleResolutionDownBy still applies
       }
     }
 
+    if (screenVideoTrackRef.current) {
+      try {
+        await screenVideoTrackRef.current.applyConstraints({
+          width: { ideal: scrSpec.width },
+          height: { ideal: scrSpec.height },
+          frameRate: { ideal: scrSpec.frameRate, max: scrSpec.frameRate },
+        });
+      } catch {
+        // Ignore if device rejects dynamic constraints
+      }
+    }
+
     for (const slot of peerSlotsRef.current.values()) {
       if (cameraTrackRef.current) {
-        await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium', {
-          maxFramerate: spec.frameRate,
-          targetHeight: spec.height,
+        await applySenderLimits(slot.cameraSender, camSpec.maxBitrateBps, 'medium', {
+          maxFramerate: camSpec.frameRate,
+          targetHeight: camSpec.height,
         });
       }
       if (screenVideoTrackRef.current) {
-        await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium', {
-          maxFramerate: spec.frameRate,
-          targetHeight: spec.height,
+        await applySenderLimits(slot.screenSender, scrSpec.maxBitrateBps, 'medium', {
+          maxFramerate: scrSpec.frameRate,
+          targetHeight: scrSpec.height,
+          degradationPreference: 'maintain-resolution',
         });
       }
     }

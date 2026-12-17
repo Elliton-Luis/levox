@@ -15,7 +15,22 @@ export function getStreamQualitySpec(quality: StreamQuality): QualitySpec {
   // Scale bitrate proportionally from ultra-potato (~12 kbps at 24p/1fps) up to ~2.5 Mbps at 1080p/30fps
   const pixelsFactor = (width * height) / (1920 * 1080);
   const fpsFactor = frameRate / 30;
-  const maxBitrateBps = Math.round(Math.max(12_000, Math.min(2_600_000, 2_500_000 * pixelsFactor * (0.25 + 0.75 * fpsFactor))));
+  const maxBitrateBps = Math.round(
+    Math.max(12_000, Math.min(2_600_000, 2_500_000 * pixelsFactor * (0.25 + 0.75 * fpsFactor)))
+  );
+
+  return { width, height, frameRate, maxBitrateBps };
+}
+
+/**
+ * Screen share always enforces a readable minimum (at least 720p / 15fps)
+ * even when the camera is set to potato mode (e.g. 24p / 1fps).
+ */
+export function getScreenQualitySpec(quality: StreamQuality): QualitySpec {
+  const height = Math.min(1080, Math.max(720, Math.round(quality.height)));
+  const frameRate = Math.min(30, Math.max(15, Math.round(quality.fps)));
+  const width = Math.round((height * 16) / 9);
+  const maxBitrateBps = height >= 1080 ? 2_500_000 : 1_200_000;
 
   return { width, height, frameRate, maxBitrateBps };
 }
@@ -50,7 +65,11 @@ export async function applySenderLimits(
   sender: RTCRtpSender | null,
   maxBitrateBps: number,
   priority: RTCPriorityType = 'medium',
-  options?: { maxFramerate?: number; targetHeight?: number }
+  options?: {
+    maxFramerate?: number;
+    targetHeight?: number;
+    degradationPreference?: RTCDegradationPreference;
+  }
 ): Promise<void> {
   if (!sender) return;
   try {
@@ -62,16 +81,17 @@ export async function applySenderLimits(
     params.encodings[0].networkPriority = priority;
 
     if (sender.track?.kind === 'video') {
-      params.degradationPreference = 'maintain-framerate';
+      params.degradationPreference = options?.degradationPreference ?? 'maintain-framerate';
       if (options?.maxFramerate) {
         params.encodings[0].maxFramerate = options.maxFramerate;
       }
       if (options?.targetHeight) {
         const settings = sender.track.getSettings();
         const actualHeight = settings.height || 480;
-        const scale = actualHeight > options.targetHeight
-          ? Math.min(16, actualHeight / options.targetHeight)
-          : 1;
+        const scale =
+          actualHeight > options.targetHeight
+            ? Math.min(16, actualHeight / options.targetHeight)
+            : 1;
         params.encodings[0].scaleResolutionDownBy = scale;
       }
     }
