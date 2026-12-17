@@ -495,7 +495,9 @@ export function useRoom(roomId: string) {
       if (startVideo) await toggleVideo(true);
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      const ws = new WebSocket(
+        `${protocol}//${window.location.host}/ws?roomId=${encodeURIComponent(roomId)}`
+      );
       wsRef.current = ws;
 
       ws.onopen = () => {

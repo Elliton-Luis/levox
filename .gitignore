@@ -2,6 +2,7 @@ node_modules/
 dist/
 data/
 server/data/
+.wrangler/
 .env
 *.log
 *.tsbuildinfo

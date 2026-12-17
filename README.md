@@ -29,4 +29,22 @@ npm run build
 npm start
 ```
 
-Copie `.env.example` para `.env` caso queira configurar suas credenciais gratuitas de TURN da [Metered.ca](https://www.metered.ca/).
+## Deploy gratuito na Cloudflare (Workers + Durable Objects)
+
+O projeto já está pronto para rodar 100% no plano gratuito da Cloudflare (sem cartão) usando **Durable Objects com SQLite** e **WebSocket Hibernation API**:
+
+```bash
+npm --prefix web install
+npm --prefix worker install
+./worker/node_modules/.bin/wrangler login
+npm run deploy:cf
+```
+
+Opcionalmente, configure seu TURN gratuito da [Metered.ca](https://www.metered.ca/) como segredo no Worker:
+
+```bash
+./worker/node_modules/.bin/wrangler secret put METERED_DOMAIN -c wrangler.jsonc
+./worker/node_modules/.bin/wrangler secret put METERED_API_KEY -c wrangler.jsonc
+```
+
+Copie `.env.example` para `.env` caso queira testar o TURN também no modo Node local.

@@ -1,0 +1,711 @@
+import { DurableObject } from 'cloudflare:workers';
+
+interface ParticipantAttachment {
+  kind: 'participant';
+  peerId: string;
+  memberId: string;
+  name: string;
+  isOwner: boolean;
+  audioEnabled: boolean;
+  videoEnabled: boolean;
+  screenEnabled: boolean;
+}
+
+interface PendingAttachment {
+  kind: 'pending';
+  requestId: string;
+  name: string;
+  candidateToken: string;
+  candidateTokenHash: string;
+  votes: Record<string, boolean>;
+}
+
+type WsAttachment = ParticipantAttachment | PendingAttachment | { kind: 'unjoined' };
+
+interface RoomMetaRow {
+  id: string;
+  name: string;
+  owner_token_hash: string;
+  require_approval: number;
+  created_at: number;
+}
+
+interface ChatRow {
+  id: string;
+  peer_id: string;
+  member_id: string;
+  name: string;
+  text: string;
+  timestamp: number;
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function randomBase64Url(byteLength: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function randomHex(byteLength: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export class RoomDurableObject extends DurableObject {
+  private sqlReady = false;
+
+  private ensureSchema(): void {
+    if (this.sqlReady) return;
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS room_meta (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        owner_token_hash TEXT NOT NULL,
+        require_approval INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS approved_members (
+        token_hash TEXT PRIMARY KEY,
+        member_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        approved_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS revoked_members (
+        member_id TEXT PRIMARY KEY
+      );
+      CREATE TABLE IF NOT EXISTS ephemeral_chat (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL,
+        peer_id TEXT NOT NULL,
+        member_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        text TEXT NOT NULL,
+        timestamp INTEGER NOT NULL
+      );
+    `);
+    this.sqlReady = true;
+  }
+
+  private getRoomMeta(): RoomMetaRow | null {
+    this.ensureSchema();
+    const rows = this.ctx.storage.sql.exec('SELECT * FROM room_meta LIMIT 1').toArray();
+    return (rows[0] as unknown as RoomMetaRow) || null;
+  }
+
+  private getParticipants(): Array<{ ws: WebSocket; att: ParticipantAttachment }> {
+    const result: Array<{ ws: WebSocket; att: ParticipantAttachment }> = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (att && att.kind === 'participant') {
+        result.push({ ws, att });
+      }
+    }
+    return result;
+  }
+
+  private getPending(): Array<{ ws: WebSocket; att: PendingAttachment }> {
+    const result: Array<{ ws: WebSocket; att: PendingAttachment }> = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (att && att.kind === 'pending') {
+        result.push({ ws, att });
+      }
+    }
+    return result;
+  }
+
+  private send(ws: WebSocket, payload: unknown): void {
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {
+      // Socket already closing
+    }
+  }
+
+  private broadcast(payload: unknown, excludePeerId?: string): void {
+    const raw = JSON.stringify(payload);
+    for (const { ws, att } of this.getParticipants()) {
+      if (att.peerId !== excludePeerId) {
+        try {
+          ws.send(raw);
+        } catch {
+          // Ignore closed socket
+        }
+      }
+    }
+  }
+
+  private getChatHistory() {
+    this.ensureSchema();
+    const rows = this.ctx.storage.sql
+      .exec('SELECT id, peer_id, member_id, name, text, timestamp FROM ephemeral_chat ORDER BY seq ASC')
+      .toArray() as unknown as ChatRow[];
+    return rows.map((r) => ({
+      id: r.id,
+      peerId: r.peer_id,
+      memberId: r.member_id,
+      name: r.name,
+      text: r.text,
+      timestamp: r.timestamp,
+    }));
+  }
+
+  private getVoteSummary(
+    participants: Array<{ ws: WebSocket; att: ParticipantAttachment }>,
+    pending: PendingAttachment
+  ) {
+    const activeIds = new Set(participants.map((p) => p.att.peerId));
+    let yesCount = 0;
+    let noCount = 0;
+    let changed = false;
+
+    for (const voterId of Object.keys(pending.votes)) {
+      if (!activeIds.has(voterId)) {
+        delete pending.votes[voterId];
+        changed = true;
+        continue;
+      }
+      if (pending.votes[voterId]) yesCount++;
+      else noCount++;
+    }
+
+    const totalVoters = participants.length;
+    const needed = totalVoters > 0 ? Math.floor(totalVoters / 2) + 1 : 1;
+    return { totalVoters, needed, yesCount, noCount, changed };
+  }
+
+  private notifyPendingState(): void {
+    const pendingList = this.getPending();
+    if (pendingList.length === 0) return;
+
+    const participants = this.getParticipants();
+    const owner = participants.find((p) => p.att.isOwner);
+    const totalParticipants = participants.length;
+
+    for (const { ws, att } of pendingList) {
+      if (totalParticipants === 0) {
+        att.votes = {};
+        ws.serializeAttachment(att);
+        this.send(ws, {
+          type: 'waiting',
+          requestId: att.requestId,
+          mode: 'empty',
+          message: 'Aguardando o dono ou um membro aprovado entrar na sala...',
+        });
+        continue;
+      }
+
+      if (owner) {
+        this.send(ws, {
+          type: 'waiting',
+          requestId: att.requestId,
+          mode: 'owner',
+          message: 'Aguardando o dono da sala aceitar sua entrada...',
+        });
+        this.send(owner.ws, {
+          type: 'join-request',
+          request: {
+            requestId: att.requestId,
+            name: att.name,
+            mode: 'owner',
+            totalVoters: totalParticipants,
+            needed: 1,
+            yesCount: 0,
+            noCount: 0,
+          },
+        });
+      } else {
+        const summary = this.getVoteSummary(participants, att);
+        if (summary.changed) ws.serializeAttachment(att);
+        this.send(ws, {
+          type: 'waiting',
+          requestId: att.requestId,
+          mode: 'vote',
+          yesCount: summary.yesCount,
+          noCount: summary.noCount,
+          needed: summary.needed,
+          totalVoters: summary.totalVoters,
+          message: `Votação aberta entre os participantes (${summary.yesCount}/${summary.needed} votos necessários)...`,
+        });
+        this.broadcast({
+          type: 'join-request',
+          request: {
+            requestId: att.requestId,
+            name: att.name,
+            mode: 'vote',
+            totalVoters: summary.totalVoters,
+            needed: summary.needed,
+            yesCount: summary.yesCount,
+            noCount: summary.noCount,
+          },
+        });
+      }
+    }
+  }
+
+  private admitParticipant(
+    meta: RoomMetaRow,
+    ws: WebSocket,
+    options: {
+      name: string;
+      isOwner: boolean;
+      memberId: string;
+      memberToken?: string;
+      audioEnabled: boolean;
+      videoEnabled: boolean;
+    }
+  ): void {
+    const existingPeers = this.getParticipants().map((p) => ({
+      peerId: p.att.peerId,
+      memberId: p.att.memberId,
+      name: p.att.name,
+      isOwner: p.att.isOwner,
+      audioEnabled: p.att.audioEnabled,
+      videoEnabled: p.att.videoEnabled,
+      screenEnabled: p.att.screenEnabled,
+    }));
+
+    const peerId = randomHex(8);
+    const att: ParticipantAttachment = {
+      kind: 'participant',
+      peerId,
+      memberId: options.memberId,
+      name: options.name,
+      isOwner: options.isOwner,
+      audioEnabled: options.audioEnabled,
+      videoEnabled: options.videoEnabled,
+      screenEnabled: false,
+    };
+    ws.serializeAttachment(att);
+
+    this.send(ws, {
+      type: 'joined',
+      peerId,
+      memberId: att.memberId,
+      memberToken: options.memberToken,
+      isOwner: att.isOwner,
+      room: {
+        id: meta.id,
+        name: meta.name,
+        requireApprovalEveryTime: Boolean(meta.require_approval),
+      },
+      peers: existingPeers,
+      chatHistory: this.getChatHistory(),
+    });
+
+    this.broadcast(
+      {
+        type: 'peer-joined',
+        peer: {
+          peerId: att.peerId,
+          memberId: att.memberId,
+          name: att.name,
+          isOwner: att.isOwner,
+          audioEnabled: att.audioEnabled,
+          videoEnabled: att.videoEnabled,
+          screenEnabled: att.screenEnabled,
+        },
+      },
+      peerId
+    );
+
+    this.notifyPendingState();
+  }
+
+  private approvePending(meta: RoomMetaRow, ws: WebSocket, att: PendingAttachment): void {
+    const existing = this.ctx.storage.sql
+      .exec('SELECT member_id FROM approved_members WHERE token_hash = ?', att.candidateTokenHash)
+      .toArray();
+
+    let memberId: string;
+    if (existing.length > 0) {
+      memberId = String(existing[0].member_id);
+      this.ctx.storage.sql.exec(
+        'UPDATE approved_members SET name = ? WHERE token_hash = ?',
+        att.name,
+        att.candidateTokenHash
+      );
+    } else {
+      memberId = randomHex(8);
+      this.ctx.storage.sql.exec(
+        'INSERT INTO approved_members (token_hash, member_id, name, approved_at) VALUES (?, ?, ?, ?)',
+        att.candidateTokenHash,
+        memberId,
+        att.name,
+        Date.now()
+      );
+    }
+
+    this.broadcast({ type: 'join-request-resolved', requestId: att.requestId, approved: true });
+    this.admitParticipant(meta, ws, {
+      name: att.name,
+      isOwner: false,
+      memberId,
+      memberToken: att.candidateToken,
+      audioEnabled: false,
+      videoEnabled: false,
+    });
+  }
+
+  private denyPending(ws: WebSocket, att: PendingAttachment, reason: string): void {
+    ws.serializeAttachment({ kind: 'unjoined' } satisfies WsAttachment);
+    this.send(ws, { type: 'join-denied', reason });
+    this.broadcast({ type: 'join-request-resolved', requestId: att.requestId, approved: false });
+  }
+
+  private evaluateVotes(meta: RoomMetaRow, ws: WebSocket, att: PendingAttachment): void {
+    const participants = this.getParticipants();
+    if (participants.length === 0) return;
+
+    const { totalVoters, needed, yesCount, noCount } = this.getVoteSummary(participants, att);
+    ws.serializeAttachment(att);
+
+    if (yesCount >= needed) {
+      this.approvePending(meta, ws, att);
+      return;
+    }
+
+    if (noCount > totalVoters - needed) {
+      this.denyPending(ws, att, 'A maioria dos participantes não aprovou a entrada.');
+      return;
+    }
+
+    this.broadcast({
+      type: 'join-request',
+      request: {
+        requestId: att.requestId,
+        name: att.name,
+        mode: 'vote',
+        totalVoters,
+        needed,
+        yesCount,
+        noCount,
+      },
+    });
+    this.send(ws, {
+      type: 'waiting',
+      requestId: att.requestId,
+      mode: 'vote',
+      yesCount,
+      noCount,
+      needed,
+      totalVoters,
+      message: `Votação em andamento (${yesCount}/${needed} votos para entrar)...`,
+    });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (request.method === 'POST' && url.pathname === '/init') {
+      this.ensureSchema();
+      const body = (await request.json().catch(() => ({}))) as {
+        id?: string;
+        name?: string;
+        ownerTokenHash?: string;
+      };
+      if (!body.id || !body.ownerTokenHash) {
+        return Response.json({ error: 'Invalid init' }, { status: 400 });
+      }
+      const cleanName = (body.name || '').trim().slice(0, 60) || 'Sala Privada';
+      this.ctx.storage.sql.exec(
+        'INSERT OR IGNORE INTO room_meta (id, name, owner_token_hash, require_approval, created_at) VALUES (?, ?, ?, 0, ?)',
+        body.id,
+        cleanName,
+        body.ownerTokenHash,
+        Date.now()
+      );
+      return Response.json({ ok: true });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/info') {
+      const meta = this.getRoomMeta();
+      if (!meta) {
+        return Response.json({ exists: false }, { status: 404 });
+      }
+      return Response.json({
+        exists: true,
+        id: meta.id,
+        name: meta.name,
+        requireApprovalEveryTime: Boolean(meta.require_approval),
+        activeCount: this.getParticipants().length,
+      });
+    }
+
+    if (url.pathname === '/ws') {
+      if (request.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected WebSocket', { status: 426 });
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ kind: 'unjoined' } satisfies WsAttachment);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    return new Response('Not found', { status: 404 });
+  }
+
+  async webSocketMessage(ws: WebSocket, rawMessage: string | ArrayBuffer): Promise<void> {
+    if (typeof rawMessage !== 'string') return;
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(rawMessage) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    const type = msg.type;
+    if (typeof type !== 'string') return;
+
+    const meta = this.getRoomMeta();
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+
+    if (type === 'join') {
+      if (!meta) {
+        this.send(ws, { type: 'error', code: 'ROOM_NOT_FOUND', message: 'Sala não encontrada.' });
+        return;
+      }
+
+      const name =
+        (typeof msg.name === 'string' ? msg.name : 'Convidado').trim().slice(0, 32) || 'Convidado';
+      const ownerToken = typeof msg.ownerToken === 'string' ? msg.ownerToken : '';
+      const memberToken = typeof msg.memberToken === 'string' ? msg.memberToken : '';
+      const audioEnabled = Boolean(msg.audioEnabled);
+      const videoEnabled = Boolean(msg.videoEnabled);
+
+      if (ownerToken.length > 0 && (await sha256Hex(ownerToken)) === meta.owner_token_hash) {
+        this.admitParticipant(meta, ws, {
+          name,
+          isOwner: true,
+          memberId: 'owner',
+          audioEnabled,
+          videoEnabled,
+        });
+        return;
+      }
+
+      const candidateToken = memberToken.length >= 16 ? memberToken : randomBase64Url(32);
+      const candidateHash = await sha256Hex(candidateToken);
+
+      const approvedRows = this.ctx.storage.sql
+        .exec('SELECT member_id FROM approved_members WHERE token_hash = ?', candidateHash)
+        .toArray();
+
+      if (approvedRows.length > 0) {
+        const memberId = String(approvedRows[0].member_id);
+        const revokedRows = this.ctx.storage.sql
+          .exec('SELECT member_id FROM revoked_members WHERE member_id = ?', memberId)
+          .toArray();
+        if (revokedRows.length > 0) {
+          this.send(ws, {
+            type: 'join-denied',
+            reason: 'Seu acesso a esta sala foi revogado pelo dono.',
+          });
+          return;
+        }
+
+        if (!meta.require_approval) {
+          this.ctx.storage.sql.exec(
+            'UPDATE approved_members SET name = ? WHERE token_hash = ?',
+            name,
+            candidateHash
+          );
+          this.admitParticipant(meta, ws, {
+            name,
+            isOwner: false,
+            memberId,
+            memberToken: candidateToken,
+            audioEnabled,
+            videoEnabled,
+          });
+          return;
+        }
+      }
+
+      const pendingAtt: PendingAttachment = {
+        kind: 'pending',
+        requestId: randomHex(8),
+        name,
+        candidateToken,
+        candidateTokenHash: candidateHash,
+        votes: {},
+      };
+      ws.serializeAttachment(pendingAtt);
+      this.notifyPendingState();
+      return;
+    }
+
+    if (!meta || !att || att.kind !== 'participant') return;
+
+    if (type === 'decide-join') {
+      const requestId = typeof msg.requestId === 'string' ? msg.requestId : '';
+      const approve = Boolean(msg.approve);
+      const target = this.getPending().find((p) => p.att.requestId === requestId);
+      if (!target) return;
+
+      if (att.isOwner) {
+        if (approve) {
+          this.approvePending(meta, target.ws, target.att);
+        } else {
+          this.denyPending(target.ws, target.att, 'O dono da sala não autorizou sua entrada.');
+        }
+        return;
+      }
+
+      const ownerPresent = this.getParticipants().some((p) => p.att.isOwner);
+      if (ownerPresent) return;
+
+      target.att.votes[att.peerId] = approve;
+      this.evaluateVotes(meta, target.ws, target.att);
+      return;
+    }
+
+    if (type === 'signal') {
+      const toPeerId = typeof msg.toPeerId === 'string' ? msg.toPeerId : '';
+      const target = this.getParticipants().find((p) => p.att.peerId === toPeerId);
+      if (!target) return;
+      this.send(target.ws, {
+        type: 'signal',
+        fromPeerId: att.peerId,
+        data: msg.data,
+      });
+      return;
+    }
+
+    if (type === 'media-state') {
+      att.audioEnabled = Boolean(msg.audioEnabled);
+      att.videoEnabled = Boolean(msg.videoEnabled);
+      att.screenEnabled = Boolean(msg.screenEnabled);
+      ws.serializeAttachment(att);
+
+      this.broadcast(
+        {
+          type: 'peer-media-state',
+          peerId: att.peerId,
+          audioEnabled: att.audioEnabled,
+          videoEnabled: att.videoEnabled,
+          screenEnabled: att.screenEnabled,
+        },
+        att.peerId
+      );
+      return;
+    }
+
+    if (type === 'chat-send') {
+      const rawText = typeof msg.text === 'string' ? msg.text.trim() : '';
+      if (!rawText) return;
+      const text = rawText.slice(0, 2000);
+      const chatMessage = {
+        id: randomHex(8),
+        peerId: att.peerId,
+        memberId: att.memberId,
+        name: att.name,
+        text,
+        timestamp: Date.now(),
+      };
+
+      this.ctx.storage.sql.exec(
+        'INSERT INTO ephemeral_chat (id, peer_id, member_id, name, text, timestamp) VALUES (?, ?, ?, ?, ?, ?)',
+        chatMessage.id,
+        chatMessage.peerId,
+        chatMessage.memberId,
+        chatMessage.name,
+        chatMessage.text,
+        chatMessage.timestamp
+      );
+
+      this.broadcast({ type: 'chat-message', message: chatMessage });
+      return;
+    }
+
+    if (type === 'owner-settings') {
+      if (!att.isOwner) return;
+      const reqApproval = Boolean(msg.requireApprovalEveryTime);
+      this.ctx.storage.sql.exec(
+        'UPDATE room_meta SET require_approval = ? WHERE id = ?',
+        reqApproval ? 1 : 0,
+        meta.id
+      );
+      this.broadcast({ type: 'room-settings', requireApprovalEveryTime: reqApproval });
+      return;
+    }
+
+    if (type === 'owner-revoke') {
+      if (!att.isOwner) return;
+      const targetMemberId = typeof msg.memberId === 'string' ? msg.memberId : '';
+      if (!targetMemberId || targetMemberId === 'owner') return;
+
+      this.ctx.storage.sql.exec(
+        'INSERT OR IGNORE INTO revoked_members (member_id) VALUES (?)',
+        targetMemberId
+      );
+      this.ctx.storage.sql.exec(
+        'DELETE FROM approved_members WHERE member_id = ?',
+        targetMemberId
+      );
+
+      for (const p of this.getParticipants()) {
+        if (p.att.memberId === targetMemberId) {
+          this.send(p.ws, {
+            type: 'revoked',
+            reason: 'Você foi removido e revogado pelo dono da sala.',
+          });
+          p.ws.close(4003, 'Revoked');
+        }
+      }
+    }
+  }
+
+  private handleDisconnect(ws: WebSocket): void {
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    if (!att || att.kind === 'unjoined') return;
+
+    if (att.kind === 'pending') {
+      this.broadcast({ type: 'join-request-resolved', requestId: att.requestId, approved: false });
+      return;
+    }
+
+    if (att.kind === 'participant') {
+      ws.serializeAttachment({ kind: 'unjoined' } satisfies WsAttachment);
+      this.broadcast({ type: 'peer-left', peerId: att.peerId });
+
+      const remaining = this.getParticipants();
+      if (remaining.length === 0) {
+        // Last participant left: wipe 100% of ephemeral chat!
+        this.ensureSchema();
+        this.ctx.storage.sql.exec('DELETE FROM ephemeral_chat');
+        this.notifyPendingState();
+        return;
+      }
+
+      const meta = this.getRoomMeta();
+      const ownerPresent = remaining.some((p) => p.att.isOwner);
+      if (meta && !ownerPresent) {
+        for (const pending of this.getPending()) {
+          delete pending.att.votes[att.peerId];
+          this.evaluateVotes(meta, pending.ws, pending.att);
+        }
+      }
+      this.notifyPendingState();
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    this.handleDisconnect(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    this.handleDisconnect(ws);
+  }
+}
