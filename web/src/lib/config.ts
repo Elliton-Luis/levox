@@ -1,4 +1,10 @@
-const RAW_SERVER_URL = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim().replace(/\/+$/, '') || '';
+const RAW_SERVER_URL =
+  (
+    (import.meta.env.SERVER_URL as string | undefined) ||
+    (import.meta.env.VITE_SERVER_URL as string | undefined)
+  )
+    ?.trim()
+    .replace(/\/+$/, '') || '';
 
 export function apiUrl(path: string): string {
   return `${RAW_SERVER_URL}${path}`;
