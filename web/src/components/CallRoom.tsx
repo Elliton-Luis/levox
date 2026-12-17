@@ -67,6 +67,7 @@ export function CallRoom({
   onLeave,
 }: CallRoomProps) {
   const [sidebar, setSidebar] = useState<'none' | 'chat' | 'people'>('none');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
@@ -129,7 +130,7 @@ export function CallRoom({
           {isOwner && <span className="badge badge-owner">Dono</span>}
         </div>
 
-        <div className="header-right">
+        <div className="header-right header-desktop-only">
           <select
             className="select-compact"
             title="Qualidade do vídeo enviado"
@@ -358,18 +359,18 @@ export function CallRoom({
           className={`ctrl-btn ${videoEnabled ? 'active' : 'off'}`}
           onClick={onToggleVideo}
         >
-          {videoEnabled ? 'Câmera ligada' : 'Câmera desligada'}
+          {videoEnabled ? 'Câmera ligada' : 'Câmera off'}
         </button>
 
         <button
-          className={`ctrl-btn ${screenEnabled ? 'active' : ''}`}
+          className={`ctrl-btn desktop-only ${screenEnabled ? 'active' : ''}`}
           onClick={onToggleScreen}
         >
           {screenEnabled ? 'Parar tela' : 'Compartilhar tela'}
         </button>
 
         <button
-          className={`ctrl-btn ${sidebar === 'chat' ? 'active' : ''}`}
+          className={`ctrl-btn desktop-only ${sidebar === 'chat' ? 'active' : ''}`}
           onClick={() => setSidebar((s) => (s === 'chat' ? 'none' : 'chat'))}
         >
           Chat
@@ -377,16 +378,118 @@ export function CallRoom({
         </button>
 
         <button
-          className={`ctrl-btn ${sidebar === 'people' ? 'active' : ''}`}
+          className={`ctrl-btn desktop-only ${sidebar === 'people' ? 'active' : ''}`}
           onClick={() => setSidebar((s) => (s === 'people' ? 'none' : 'people'))}
         >
           Pessoas
         </button>
 
-        <button className="ctrl-btn leave" onClick={onLeave}>
+        <button className="ctrl-btn desktop-only leave" onClick={onLeave}>
           Sair
         </button>
+
+        <button
+          className={`ctrl-btn mobile-only ${mobileMenuOpen ? 'active' : ''}`}
+          onClick={() => setMobileMenuOpen((v) => !v)}
+          aria-label="Abrir menu"
+        >
+          ☰ Menu
+          {unreadCount > 0 && <span className="unread-dot">{unreadCount}</span>}
+        </button>
       </footer>
+
+      {mobileMenuOpen && (
+        <div className="mobile-menu-backdrop" onClick={() => setMobileMenuOpen(false)}>
+          <div className="mobile-menu-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="mobile-menu-header">
+              <strong>Opções da chamada</strong>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                Fechar
+              </button>
+            </div>
+
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                void copyInvite();
+              }}
+            >
+              {copied ? 'Link copiado!' : 'Copiar link da sala'}
+            </button>
+
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setSidebar((s) => (s === 'chat' ? 'none' : 'chat'));
+                setMobileMenuOpen(false);
+              }}
+            >
+              Chat {unreadCount > 0 ? `(${unreadCount} novas)` : ''}
+            </button>
+
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setSidebar((s) => (s === 'people' ? 'none' : 'people'));
+                setMobileMenuOpen(false);
+              }}
+            >
+              Pessoas & Segurança ({totalCount})
+            </button>
+
+            {typeof navigator.mediaDevices?.getDisplayMedia === 'function' && (
+              <button
+                className={`btn ${screenEnabled ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  onToggleScreen();
+                  setMobileMenuOpen(false);
+                }}
+              >
+                {screenEnabled ? 'Parar compartilhamento de tela' : 'Compartilhar tela'}
+              </button>
+            )}
+
+            <div className="mobile-menu-row">
+              <span className="muted">Qualidade vídeo</span>
+              <select
+                className="select-compact"
+                value={videoQuality}
+                onChange={(e) => onChangeVideoQuality(e.target.value as VideoQualityPreset)}
+              >
+                <option value="auto">Auto</option>
+                <option value="eco">Eco (180p)</option>
+                <option value="balanced">Padrão (360p)</option>
+                <option value="hd">HD (720p)</option>
+              </select>
+            </div>
+
+            <div className="mobile-menu-row">
+              <span className="muted">Modo da tela</span>
+              <select
+                className="select-compact"
+                value={screenQuality}
+                onChange={(e) => onChangeScreenQuality(e.target.value as ScreenQualityPreset)}
+              >
+                <option value="detail">Nitidez</option>
+                <option value="motion">Fluidez</option>
+              </select>
+            </div>
+
+            <button
+              className="btn btn-danger"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLeave();
+              }}
+            >
+              Sair da chamada
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
