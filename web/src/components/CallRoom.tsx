@@ -72,9 +72,16 @@ export function CallRoom({
 }: CallRoomProps) {
   const [sidebar, setSidebar] = useState<'none' | 'chat' | 'people'>('none');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [tabHidden, setTabHidden] = useState(() => document.hidden);
   const [unreadCount, setUnreadCount] = useState(0);
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const onVisibility = () => setTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   const screenVideoRef = useRef<HTMLVideoElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -97,11 +104,16 @@ export function CallRoom({
       : '';
 
   useEffect(() => {
+    if (remoteSharer && activeScreenStream) {
+      for (const track of activeScreenStream.getVideoTracks()) {
+        track.enabled = !tabHidden;
+      }
+    }
     const el = screenVideoRef.current;
     if (el) {
-      el.srcObject = activeScreenStream;
+      el.srcObject = remoteSharer && tabHidden ? null : activeScreenStream;
     }
-  }, [activeScreenStream]);
+  }, [activeScreenStream, remoteSharer, tabHidden]);
 
   useEffect(() => {
     if (sidebar === 'chat') {
@@ -220,6 +232,7 @@ export function CallRoom({
                     key={peer.peerId}
                     name={peer.name}
                     isOwner={peer.isOwner}
+                    tabHidden={tabHidden}
                     audioEnabled={peer.audioEnabled}
                     videoEnabled={peer.videoEnabled}
                     videoStream={remoteStreams[peer.peerId]?.cameraStream ?? null}
@@ -244,6 +257,7 @@ export function CallRoom({
                   key={peer.peerId}
                   name={peer.name}
                   isOwner={peer.isOwner}
+                  tabHidden={tabHidden}
                   audioEnabled={peer.audioEnabled}
                   videoEnabled={peer.videoEnabled}
                   videoStream={remoteStreams[peer.peerId]?.cameraStream ?? null}

@@ -4,6 +4,7 @@ interface VideoTileProps {
   name: string;
   isLocal?: boolean;
   isOwner?: boolean;
+  tabHidden?: boolean;
   audioEnabled: boolean;
   videoEnabled: boolean;
   videoStream: MediaStream | null;
@@ -21,6 +22,7 @@ export function VideoTile({
   name,
   isLocal,
   isOwner,
+  tabHidden = false,
   audioEnabled,
   videoEnabled,
   videoStream,
@@ -31,15 +33,18 @@ export function VideoTile({
   const audioRef = useRef<HTMLAudioElement>(null);
   const screenAudioRef = useRef<HTMLAudioElement>(null);
 
+  const shouldRenderVideo = Boolean(videoEnabled && videoStream && (!tabHidden || isLocal));
+
   useEffect(() => {
+    if (!isLocal && videoStream) {
+      for (const track of videoStream.getVideoTracks()) {
+        track.enabled = !tabHidden;
+      }
+    }
     const el = videoRef.current;
     if (!el) return;
-    if (videoEnabled && videoStream) {
-      el.srcObject = videoStream;
-    } else {
-      el.srcObject = null;
-    }
-  }, [videoEnabled, videoStream]);
+    el.srcObject = shouldRenderVideo ? videoStream : null;
+  }, [isLocal, shouldRenderVideo, tabHidden, videoStream]);
 
   useEffect(() => {
     const el = audioRef.current;
@@ -55,7 +60,7 @@ export function VideoTile({
 
   return (
     <div className="tile">
-      {videoEnabled && videoStream ? (
+      {shouldRenderVideo ? (
         <video
           ref={videoRef}
           autoPlay
