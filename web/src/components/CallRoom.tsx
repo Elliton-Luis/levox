@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
+  BoardStroke,
   ChatMessage,
   JoinRequestItem,
   PeerInfo,
@@ -8,6 +9,7 @@ import type {
   VideoQualityPreset,
 } from '../types';
 import { VideoTile } from './VideoTile';
+import { Whiteboard } from './Whiteboard';
 
 interface CallRoomProps {
   theme: 'dark' | 'light';
@@ -20,6 +22,7 @@ interface CallRoomProps {
   peers: PeerInfo[];
   remoteStreams: Record<string, RemoteStreams>;
   chatMessages: ChatMessage[];
+  boardStrokes: BoardStroke[];
   joinRequests: JoinRequestItem[];
   audioEnabled: boolean;
   videoEnabled: boolean;
@@ -34,6 +37,9 @@ interface CallRoomProps {
   onChangeVideoQuality: (q: VideoQualityPreset) => void;
   onChangeScreenQuality: (q: ScreenQualityPreset) => void;
   onSendChat: (text: string) => void;
+  onAddBoardStroke: (stroke: BoardStroke) => void;
+  onUndoBoard: () => void;
+  onClearBoard: () => void;
   onDecideJoin: (requestId: string, approve: boolean) => void;
   onToggleRequireApproval: (next: boolean) => void;
   onRevokeMember: (memberId: string) => void;
@@ -51,6 +57,7 @@ export function CallRoom({
   peers,
   remoteStreams,
   chatMessages,
+  boardStrokes,
   joinRequests,
   audioEnabled,
   videoEnabled,
@@ -65,12 +72,16 @@ export function CallRoom({
   onChangeVideoQuality,
   onChangeScreenQuality,
   onSendChat,
+  onAddBoardStroke,
+  onUndoBoard,
+  onClearBoard,
   onDecideJoin,
   onToggleRequireApproval,
   onRevokeMember,
   onLeave,
 }: CallRoomProps) {
   const [sidebar, setSidebar] = useState<'none' | 'chat' | 'people'>('none');
+  const [boardOpen, setBoardOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabHidden, setTabHidden] = useState(() => document.hidden);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -212,7 +223,41 @@ export function CallRoom({
             </div>
           )}
 
-          {activeScreenStream ? (
+          {boardOpen ? (
+            <div className="screen-layout">
+              <Whiteboard
+                theme={theme}
+                strokes={boardStrokes}
+                onAddStroke={onAddBoardStroke}
+                onUndo={onUndoBoard}
+                onClear={onClearBoard}
+                onClose={() => setBoardOpen(false)}
+              />
+              <div className="strip-grid">
+                <VideoTile
+                  name={myName}
+                  isLocal
+                  isOwner={isOwner}
+                  audioEnabled={audioEnabled}
+                  videoEnabled={videoEnabled}
+                  videoStream={localCameraStream}
+                />
+                {peers.map((peer) => (
+                  <VideoTile
+                    key={peer.peerId}
+                    name={peer.name}
+                    isOwner={peer.isOwner}
+                    tabHidden={tabHidden}
+                    audioEnabled={peer.audioEnabled}
+                    videoEnabled={peer.videoEnabled}
+                    videoStream={remoteStreams[peer.peerId]?.cameraStream ?? null}
+                    audioStream={remoteStreams[peer.peerId]?.audioStream ?? null}
+                    screenAudioStream={remoteStreams[peer.peerId]?.screenAudioStream ?? null}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : activeScreenStream ? (
             <div className="screen-layout">
               <div className="screen-main">
                 <video ref={screenVideoRef} autoPlay playsInline muted />
@@ -392,6 +437,13 @@ export function CallRoom({
         </button>
 
         <button
+          className={`ctrl-btn desktop-only ${boardOpen ? 'active' : ''}`}
+          onClick={() => setBoardOpen((b) => !b)}
+        >
+          Quadro
+        </button>
+
+        <button
           className={`ctrl-btn desktop-only ${sidebar === 'chat' ? 'active' : ''}`}
           onClick={() => setSidebar((s) => (s === 'chat' ? 'none' : 'chat'))}
         >
@@ -440,6 +492,16 @@ export function CallRoom({
               }}
             >
               {copied ? 'Link copiado!' : 'Copiar link da sala'}
+            </button>
+
+            <button
+              className={`btn ${boardOpen ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                setBoardOpen((b) => !b);
+                setMobileMenuOpen(false);
+              }}
+            >
+              {boardOpen ? 'Fechar quadro branco' : 'Abrir quadro branco'}
             </button>
 
             <button

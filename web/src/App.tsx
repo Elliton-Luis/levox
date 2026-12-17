@@ -158,6 +158,7 @@ function RoomView({
         peers={room.peers}
         remoteStreams={room.remoteStreams}
         chatMessages={room.chatMessages}
+        boardStrokes={room.boardStrokes}
         joinRequests={room.joinRequests}
         audioEnabled={room.audioEnabled}
         videoEnabled={room.videoEnabled}
@@ -172,6 +173,9 @@ function RoomView({
         onChangeVideoQuality={(q) => void room.changeVideoQuality(q)}
         onChangeScreenQuality={room.setScreenQuality}
         onSendChat={room.sendChatMessage}
+        onAddBoardStroke={room.sendBoardStroke}
+        onUndoBoard={room.undoBoardStroke}
+        onClearBoard={room.clearBoard}
         onDecideJoin={room.decideJoinRequest}
         onToggleRequireApproval={room.toggleRequireApproval}
         onRevokeMember={room.revokeMember}

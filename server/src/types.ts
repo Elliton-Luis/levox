@@ -47,10 +47,20 @@ export interface PendingJoinRequest {
   createdAt: number;
 }
 
+export interface BoardStroke {
+  id: string;
+  peerId: string;
+  tool: 'pen' | 'eraser';
+  color: string;
+  width: number;
+  points: Array<[number, number]>;
+}
+
 export interface ActiveRoom {
   roomId: string;
   participants: Map<string, Participant>;
   /** Saved 100% while at least 1 participant is in the room; wiped when empty */
   chatHistory: ChatMessage[];
+  boardStrokes: BoardStroke[];
   pendingRequests: Map<string, PendingJoinRequest>;
 }

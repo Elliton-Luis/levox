@@ -99,6 +99,14 @@ export class RoomDurableObject extends DurableObject {
         timestamp INTEGER NOT NULL
       )`
     );
+    this.ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS ephemeral_board (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL,
+        peer_id TEXT NOT NULL,
+        payload TEXT NOT NULL
+      )`
+    );
     this.sqlReady = true;
   }
 
@@ -164,6 +172,22 @@ export class RoomDurableObject extends DurableObject {
       text: r.text,
       timestamp: r.timestamp,
     }));
+  }
+
+  private getBoardStrokes() {
+    this.ensureSchema();
+    const rows = this.ctx.storage.sql
+      .exec('SELECT payload FROM ephemeral_board ORDER BY seq ASC')
+      .toArray();
+    return rows
+      .map((r) => {
+        try {
+          return JSON.parse(String(r.payload));
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
   }
 
   private getVoteSummary(
@@ -307,6 +331,7 @@ export class RoomDurableObject extends DurableObject {
       },
       peers: existingPeers,
       chatHistory: this.getChatHistory(),
+      boardStrokes: this.getBoardStrokes(),
     });
 
     this.broadcast(
@@ -635,6 +660,44 @@ export class RoomDurableObject extends DurableObject {
       return;
     }
 
+    if (type === 'board-stroke') {
+      const stroke = msg.stroke as Record<string, unknown> | undefined;
+      if (!stroke || typeof stroke.id !== 'string' || !Array.isArray(stroke.points)) return;
+      const cleanStroke = {
+        id: stroke.id.slice(0, 32),
+        peerId: att.peerId,
+        tool: stroke.tool === 'eraser' ? 'eraser' : 'pen',
+        color: typeof stroke.color === 'string' ? stroke.color.slice(0, 20) : '#8fa8c8',
+        width: typeof stroke.width === 'number' ? Math.min(20, Math.max(1, stroke.width)) : 3,
+        points: stroke.points.slice(0, 2000),
+      };
+      this.ctx.storage.sql.exec(
+        'INSERT INTO ephemeral_board (id, peer_id, payload) VALUES (?, ?, ?)',
+        cleanStroke.id,
+        att.peerId,
+        JSON.stringify(cleanStroke)
+      );
+      this.broadcast({ type: 'board-stroke', stroke: cleanStroke }, att.peerId);
+      return;
+    }
+
+    if (type === 'board-undo') {
+      const rows = this.ctx.storage.sql
+        .exec('SELECT seq, id FROM ephemeral_board WHERE peer_id = ? ORDER BY seq DESC LIMIT 1', att.peerId)
+        .toArray();
+      if (rows.length > 0) {
+        this.ctx.storage.sql.exec('DELETE FROM ephemeral_board WHERE seq = ?', Number(rows[0].seq));
+        this.broadcast({ type: 'board-undo', strokeId: String(rows[0].id) });
+      }
+      return;
+    }
+
+    if (type === 'board-clear') {
+      this.ctx.storage.sql.exec('DELETE FROM ephemeral_board');
+      this.broadcast({ type: 'board-clear' });
+      return;
+    }
+
     if (type === 'owner-settings') {
       if (!att.isOwner) return;
       const reqApproval = Boolean(msg.requireApprovalEveryTime);
@@ -688,9 +751,10 @@ export class RoomDurableObject extends DurableObject {
 
       const remaining = this.getParticipants();
       if (remaining.length === 0) {
-        // Last participant left: wipe 100% of ephemeral chat!
+        // Last participant left: wipe 100% of ephemeral chat and board!
         this.ensureSchema();
         this.ctx.storage.sql.exec('DELETE FROM ephemeral_chat');
+        this.ctx.storage.sql.exec('DELETE FROM ephemeral_board');
         this.notifyPendingState();
         return;
       }

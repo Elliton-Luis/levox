@@ -19,6 +19,7 @@ import {
   optimizeSdpForVoice,
 } from '../lib/webrtc';
 import type {
+  BoardStroke,
   ChatMessage,
   JoinRequestItem,
   PeerInfo,
@@ -77,6 +78,7 @@ export function useRoom(roomId: string) {
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, RemoteStreams>>({});
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [boardStrokes, setBoardStrokes] = useState<BoardStroke[]>([]);
   const [joinRequests, setJoinRequests] = useState<JoinRequestItem[]>([]);
 
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -588,6 +590,7 @@ export function useRoom(roomId: string) {
           setPeers(initialPeers);
           participantCountRef.current = initialPeers.length + 1;
           setChatMessages((msg.chatHistory as ChatMessage[]) || []);
+          setBoardStrokes((msg.boardStrokes as BoardStroke[]) || []);
           setWaitingState(null);
           setPhase('in-call');
           playJoinRoomSound();
@@ -671,6 +674,23 @@ export function useRoom(roomId: string) {
           return;
         }
 
+        if (type === 'board-stroke') {
+          const stroke = msg.stroke as BoardStroke;
+          setBoardStrokes((prev) => [...prev, stroke]);
+          return;
+        }
+
+        if (type === 'board-undo') {
+          const strokeId = msg.strokeId as string;
+          setBoardStrokes((prev) => prev.filter((s) => s.id !== strokeId));
+          return;
+        }
+
+        if (type === 'board-clear') {
+          setBoardStrokes([]);
+          return;
+        }
+
         if (type === 'join-request') {
           const req = msg.request as JoinRequestItem;
           setJoinRequests((prev) => {
@@ -721,6 +741,7 @@ export function useRoom(roomId: string) {
     stopAllLocalMedia();
     setPeers([]);
     setChatMessages([]);
+    setBoardStrokes([]);
     setJoinRequests([]);
     setPhase('lobby');
   }, [closeAllPeers, stopAllLocalMedia]);
@@ -733,6 +754,32 @@ export function useRoom(roomId: string) {
     },
     [sendWs]
   );
+
+  const sendBoardStroke = useCallback(
+    (stroke: BoardStroke) => {
+      const withPeer = { ...stroke, peerId: myPeerIdRef.current };
+      setBoardStrokes((prev) => [...prev, withPeer]);
+      sendWs({ type: 'board-stroke', stroke });
+    },
+    [sendWs]
+  );
+
+  const undoBoardStroke = useCallback(() => {
+    setBoardStrokes((prev) => {
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].peerId === myPeerIdRef.current) {
+          return [...prev.slice(0, i), ...prev.slice(i + 1)];
+        }
+      }
+      return prev;
+    });
+    sendWs({ type: 'board-undo' });
+  }, [sendWs]);
+
+  const clearBoard = useCallback(() => {
+    setBoardStrokes([]);
+    sendWs({ type: 'board-clear' });
+  }, [sendWs]);
 
   const decideJoinRequest = useCallback(
     (requestId: string, approve: boolean) => {
@@ -774,6 +821,7 @@ export function useRoom(roomId: string) {
     peers,
     remoteStreams,
     chatMessages,
+    boardStrokes,
     joinRequests,
     audioEnabled,
     videoEnabled,
@@ -790,6 +838,9 @@ export function useRoom(roomId: string) {
     toggleScreenShare,
     changeVideoQuality,
     sendChatMessage,
+    sendBoardStroke,
+    undoBoardStroke,
+    clearBoard,
     decideJoinRequest,
     toggleRequireApproval,
     revokeMember,

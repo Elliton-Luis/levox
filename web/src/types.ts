@@ -46,3 +46,12 @@ export interface RemoteStreams {
   screenStream: MediaStream | null;
   screenAudioStream: MediaStream | null;
 }
+
+export interface BoardStroke {
+  id: string;
+  peerId?: string;
+  tool: 'pen' | 'eraser';
+  color: string;
+  width: number;
+  points: Array<[number, number]>;
+}

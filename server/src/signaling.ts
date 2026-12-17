@@ -53,6 +53,7 @@ function getOrCreateActiveRoom(roomId: string): ActiveRoom {
       roomId,
       participants: new Map(),
       chatHistory: [],
+      boardStrokes: [],
       pendingRequests: new Map(),
     };
     activeRooms.set(roomId, active);
@@ -212,6 +213,7 @@ function admitParticipant(
     },
     peers: existingPeers,
     chatHistory: active.chatHistory,
+    boardStrokes: active.boardStrokes,
   });
 
   broadcast(
@@ -331,8 +333,9 @@ function cleanupConnection(ws: WebSocket): void {
       }
 
       if (active.participants.size === 0) {
-        // Last participant left: 100% of ephemeral chat is wiped!
+        // Last participant left: 100% of ephemeral chat and board are wiped!
         active.chatHistory = [];
+        active.boardStrokes = [];
         notifyPendingRequestsState(active);
       } else if (room) {
         // Re-evaluate votes or transition from owner->vote if owner left
@@ -550,6 +553,39 @@ export function attachSignaling(server: Server): WebSocketServer {
 
         active.chatHistory.push(chatMessage);
         broadcast(active, { type: 'chat-message', message: chatMessage });
+        return;
+      }
+
+      if (type === 'board-stroke') {
+        const stroke = msg.stroke as Record<string, unknown> | undefined;
+        if (!stroke || typeof stroke.id !== 'string' || !Array.isArray(stroke.points)) return;
+        const cleanStroke = {
+          id: stroke.id.slice(0, 32),
+          peerId: sender.peerId,
+          tool: stroke.tool === 'eraser' ? ('eraser' as const) : ('pen' as const),
+          color: typeof stroke.color === 'string' ? stroke.color.slice(0, 20) : '#8fa8c8',
+          width: typeof stroke.width === 'number' ? Math.min(20, Math.max(1, stroke.width)) : 3,
+          points: (stroke.points as Array<[number, number]>).slice(0, 2000),
+        };
+        active.boardStrokes.push(cleanStroke);
+        broadcast(active, { type: 'board-stroke', stroke: cleanStroke }, sender.peerId);
+        return;
+      }
+
+      if (type === 'board-undo') {
+        for (let i = active.boardStrokes.length - 1; i >= 0; i--) {
+          if (active.boardStrokes[i].peerId === sender.peerId) {
+            const [removed] = active.boardStrokes.splice(i, 1);
+            broadcast(active, { type: 'board-undo', strokeId: removed.id });
+            break;
+          }
+        }
+        return;
+      }
+
+      if (type === 'board-clear') {
+        active.boardStrokes = [];
+        broadcast(active, { type: 'board-clear' });
         return;
       }
 
