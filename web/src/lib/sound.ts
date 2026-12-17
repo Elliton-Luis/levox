@@ -14,36 +14,125 @@ function getAudioContext(): AudioContext | null {
   return sharedCtx;
 }
 
-/**
- * Plays a soft two-tone chime via Web Audio API (no external audio files needed).
- */
-export function playKnockSound(): void {
+function playTones(
+  tones: Array<{ freq: number; delay: number; duration?: number; gain?: number; type?: OscillatorType }>
+): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
-
     const now = ctx.currentTime;
-    const notes = [523.25, 659.25]; // C5 -> E5
 
-    notes.forEach((freq, idx) => {
+    for (const t of tones) {
       const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const start = now + idx * 0.11;
+      const gainNode = ctx.createGain();
+      const start = now + t.delay;
+      const duration = t.duration ?? 0.18;
+      const peak = t.gain ?? 0.11;
 
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, start);
+      osc.type = t.type ?? 'sine';
+      osc.frequency.setValueAtTime(t.freq, start);
 
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
+      gainNode.gain.setValueAtTime(0.0001, start);
+      gainNode.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
-      osc.connect(gain);
-      gain.connect(ctx.destination);
+      osc.connect(gainNode);
+      gainNode.connect(ctx.destination);
 
       osc.start(start);
-      osc.stop(start + 0.25);
-    });
+      osc.stop(start + duration + 0.02);
+    }
   } catch {
     // Ignore audio context errors if blocked by browser policy
   }
+}
+
+export function playKnockSound(): void {
+  playTones([
+    { freq: 523.25, delay: 0, duration: 0.2, gain: 0.13 },
+    { freq: 659.25, delay: 0.11, duration: 0.24, gain: 0.13 },
+  ]);
+}
+
+export function playJoinRoomSound(): void {
+  playTones([
+    { freq: 440, delay: 0, duration: 0.16, gain: 0.1 },
+    { freq: 554.37, delay: 0.08, duration: 0.16, gain: 0.1 },
+    { freq: 659.25, delay: 0.16, duration: 0.26, gain: 0.11 },
+  ]);
+}
+
+export function playLeaveRoomSound(): void {
+  playTones([
+    { freq: 659.25, delay: 0, duration: 0.15, gain: 0.1 },
+    { freq: 554.37, delay: 0.08, duration: 0.15, gain: 0.1 },
+    { freq: 440, delay: 0.16, duration: 0.28, gain: 0.1 },
+  ]);
+}
+
+export function playPeerJoinedSound(): void {
+  playTones([
+    { freq: 493.88, delay: 0, duration: 0.14, gain: 0.09 },
+    { freq: 659.25, delay: 0.09, duration: 0.2, gain: 0.09 },
+  ]);
+}
+
+export function playPeerLeftSound(): void {
+  playTones([
+    { freq: 587.33, delay: 0, duration: 0.14, gain: 0.08 },
+    { freq: 440, delay: 0.09, duration: 0.2, gain: 0.08 },
+  ]);
+}
+
+export function playMicSound(enabled: boolean): void {
+  playTones(
+    enabled
+      ? [
+          { freq: 480, delay: 0, duration: 0.09, gain: 0.09 },
+          { freq: 640, delay: 0.05, duration: 0.12, gain: 0.09 },
+        ]
+      : [
+          { freq: 560, delay: 0, duration: 0.09, gain: 0.09 },
+          { freq: 390, delay: 0.05, duration: 0.12, gain: 0.09 },
+        ]
+  );
+}
+
+export function playCameraSound(enabled: boolean): void {
+  playTones(
+    enabled
+      ? [
+          { freq: 440, delay: 0, duration: 0.1, gain: 0.09 },
+          { freq: 660, delay: 0.06, duration: 0.14, gain: 0.1 },
+        ]
+      : [
+          { freq: 660, delay: 0, duration: 0.1, gain: 0.09 },
+          { freq: 440, delay: 0.06, duration: 0.14, gain: 0.09 },
+        ]
+  );
+}
+
+export function playScreenShareSound(enabled: boolean): void {
+  playTones(
+    enabled
+      ? [
+          { freq: 587.33, delay: 0, duration: 0.1, gain: 0.09 },
+          { freq: 880, delay: 0.07, duration: 0.18, gain: 0.1 },
+        ]
+      : [
+          { freq: 880, delay: 0, duration: 0.1, gain: 0.09 },
+          { freq: 587.33, delay: 0.07, duration: 0.16, gain: 0.09 },
+        ]
+  );
+}
+
+export function playChatSound(): void {
+  playTones([{ freq: 880, delay: 0, duration: 0.12, gain: 0.055 }]);
+}
+
+export function playDeniedSound(): void {
+  playTones([
+    { freq: 329.63, delay: 0, duration: 0.16, gain: 0.1 },
+    { freq: 246.94, delay: 0.12, duration: 0.24, gain: 0.1 },
+  ]);
 }

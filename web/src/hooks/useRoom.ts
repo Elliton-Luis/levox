@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiUrl, wsUrl } from '../lib/config';
-import { playKnockSound } from '../lib/sound';
+import {
+  playCameraSound,
+  playChatSound,
+  playDeniedSound,
+  playJoinRoomSound,
+  playKnockSound,
+  playLeaveRoomSound,
+  playMicSound,
+  playPeerJoinedSound,
+  playPeerLeftSound,
+  playScreenShareSound,
+} from '../lib/sound';
 import {
   applySenderLimits,
   getScreenQualitySpec,
@@ -316,7 +327,7 @@ export function useRoom(roomId: string) {
   );
 
   const toggleAudio = useCallback(
-    async (forceState?: boolean) => {
+    async (forceState?: boolean, silent = false) => {
       const next = forceState ?? !audioEnabledRef.current;
       if (next) {
         try {
@@ -335,6 +346,7 @@ export function useRoom(roomId: string) {
           }
           audioEnabledRef.current = true;
           setAudioEnabled(true);
+          if (!silent) playMicSound(true);
         } catch {
           setErrorMsg('Não foi possível acessar o microfone.');
           return false;
@@ -349,6 +361,7 @@ export function useRoom(roomId: string) {
         }
         audioEnabledRef.current = false;
         setAudioEnabled(false);
+        if (!silent) playMicSound(false);
       }
       syncMediaState();
       return true;
@@ -357,7 +370,7 @@ export function useRoom(roomId: string) {
   );
 
   const toggleVideo = useCallback(
-    async (forceState?: boolean) => {
+    async (forceState?: boolean, silent = false) => {
       const next = forceState ?? !videoEnabledRef.current;
       if (next) {
         try {
@@ -379,6 +392,7 @@ export function useRoom(roomId: string) {
           }
           videoEnabledRef.current = true;
           setVideoEnabled(true);
+          if (!silent) playCameraSound(true);
         } catch {
           setErrorMsg('Não foi possível acessar a câmera.');
           return false;
@@ -394,6 +408,7 @@ export function useRoom(roomId: string) {
         }
         videoEnabledRef.current = false;
         setVideoEnabled(false);
+        if (!silent) playCameraSound(false);
       }
       syncMediaState();
       return true;
@@ -414,6 +429,9 @@ export function useRoom(roomId: string) {
     for (const slot of peerSlotsRef.current.values()) {
       await slot.screenSender?.replaceTrack(null);
       await slot.screenAudioSender?.replaceTrack(null);
+    }
+    if (screenEnabledRef.current) {
+      playScreenShareSound(false);
     }
     screenEnabledRef.current = false;
     setScreenEnabled(false);
@@ -460,6 +478,7 @@ export function useRoom(roomId: string) {
       }
       screenEnabledRef.current = true;
       setScreenEnabled(true);
+      playScreenShareSound(true);
       syncMediaState();
     } catch {
       // User cancelled screen picker
@@ -504,8 +523,8 @@ export function useRoom(roomId: string) {
         // Fallback to default STUN
       }
 
-      if (startAudio) await toggleAudio(true);
-      if (startVideo) await toggleVideo(true);
+      if (startAudio) await toggleAudio(true, true);
+      if (startVideo) await toggleVideo(true, true);
 
       const ws = new WebSocket(wsUrl(roomId));
       wsRef.current = ws;
@@ -542,6 +561,7 @@ export function useRoom(roomId: string) {
         }
 
         if (type === 'join-denied' || type === 'revoked') {
+          playDeniedSound();
           setErrorMsg((msg.reason as string) || 'Acesso negado.');
           setPhase('denied');
           stopAllLocalMedia();
@@ -570,6 +590,7 @@ export function useRoom(roomId: string) {
           setChatMessages((msg.chatHistory as ChatMessage[]) || []);
           setWaitingState(null);
           setPhase('in-call');
+          playJoinRoomSound();
 
           // Sync media state in case user enabled mic/cam before admission
           syncMediaState();
@@ -583,6 +604,7 @@ export function useRoom(roomId: string) {
 
         if (type === 'peer-joined') {
           const peer = msg.peer as PeerInfo;
+          playPeerJoinedSound();
           setPeers((prev) => {
             const next = [...prev.filter((p) => p.peerId !== peer.peerId), peer];
             participantCountRef.current = next.length + 1;
@@ -596,6 +618,7 @@ export function useRoom(roomId: string) {
 
         if (type === 'peer-left') {
           const leftId = msg.peerId as string;
+          playPeerLeftSound();
           const slot = peerSlotsRef.current.get(leftId);
           if (slot) {
             slot.pc.close();
@@ -641,6 +664,9 @@ export function useRoom(roomId: string) {
 
         if (type === 'chat-message') {
           const chatMessage = msg.message as ChatMessage;
+          if (chatMessage.peerId !== myPeerIdRef.current) {
+            playChatSound();
+          }
           setChatMessages((prev) => [...prev, chatMessage]);
           return;
         }
@@ -688,6 +714,7 @@ export function useRoom(roomId: string) {
   );
 
   const leaveRoom = useCallback(() => {
+    playLeaveRoomSound();
     wsRef.current?.close();
     wsRef.current = null;
     closeAllPeers();
