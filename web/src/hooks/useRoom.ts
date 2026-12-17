@@ -1,0 +1,755 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  applySenderLimits,
+  getScreenQualitySpec,
+  getVideoQualitySpec,
+  optimizeSdpForVoice,
+} from '../lib/webrtc';
+import type {
+  ChatMessage,
+  JoinRequestItem,
+  PeerInfo,
+  RemoteStreams,
+  ScreenQualityPreset,
+  VideoQualityPreset,
+  WaitingState,
+} from '../types';
+
+export type RoomConnectionPhase =
+  | 'lobby'
+  | 'connecting'
+  | 'waiting'
+  | 'in-call'
+  | 'denied'
+  | 'error';
+
+interface PeerSlot {
+  pc: RTCPeerConnection;
+  micSender: RTCRtpSender;
+  cameraSender: RTCRtpSender;
+  screenSender: RTCRtpSender;
+  screenAudioSender: RTCRtpSender;
+  pendingIce: RTCIceCandidateInit[];
+  remoteDescSet: boolean;
+}
+
+const STORAGE_OWNER_PREFIX = 'streamfree_owner_';
+const STORAGE_MEMBER_PREFIX = 'streamfree_member_';
+
+export function getSavedOwnerToken(roomId: string): string {
+  return localStorage.getItem(`${STORAGE_OWNER_PREFIX}${roomId}`) || '';
+}
+
+export function saveOwnerToken(roomId: string, token: string): void {
+  localStorage.setItem(`${STORAGE_OWNER_PREFIX}${roomId}`, token);
+}
+
+export function getSavedMemberToken(roomId: string): string {
+  return localStorage.getItem(`${STORAGE_MEMBER_PREFIX}${roomId}`) || '';
+}
+
+export function saveMemberToken(roomId: string, token: string): void {
+  localStorage.setItem(`${STORAGE_MEMBER_PREFIX}${roomId}`, token);
+}
+
+export function useRoom(roomId: string) {
+  const [phase, setPhase] = useState<RoomConnectionPhase>('lobby');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [waitingState, setWaitingState] = useState<WaitingState | null>(null);
+  const [roomName, setRoomName] = useState('Sala Privada');
+  const [requireApprovalEveryTime, setRequireApprovalEveryTime] = useState(false);
+
+  const [myPeerId, setMyPeerId] = useState('');
+  const [isOwner, setIsOwner] = useState(false);
+  const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, RemoteStreams>>({});
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [joinRequests, setJoinRequests] = useState<JoinRequestItem[]>([]);
+
+  const [audioEnabled, setAudioEnabled] = useState(false);
+  const [videoEnabled, setVideoEnabled] = useState(false);
+  const [screenEnabled, setScreenEnabled] = useState(false);
+  const [videoQuality, setVideoQuality] = useState<VideoQualityPreset>('auto');
+  const [screenQuality, setScreenQuality] = useState<ScreenQualityPreset>('detail');
+
+  const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
+  const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const iceServersRef = useRef<RTCIceServer[]>([{ urls: 'stun:stun.l.google.com:19302' }]);
+  const peerSlotsRef = useRef<Map<string, PeerSlot>>(new Map());
+  const myPeerIdRef = useRef('');
+
+  const micTrackRef = useRef<MediaStreamTrack | null>(null);
+  const cameraTrackRef = useRef<MediaStreamTrack | null>(null);
+  const screenVideoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const screenAudioTrackRef = useRef<MediaStreamTrack | null>(null);
+
+  const audioEnabledRef = useRef(false);
+  const videoEnabledRef = useRef(false);
+  const screenEnabledRef = useRef(false);
+  const videoQualityRef = useRef<VideoQualityPreset>('auto');
+  const participantCountRef = useRef(1);
+
+  const sendWs = useCallback((payload: unknown) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }, []);
+
+  const syncMediaState = useCallback(() => {
+    sendWs({
+      type: 'media-state',
+      audioEnabled: audioEnabledRef.current,
+      videoEnabled: videoEnabledRef.current,
+      screenEnabled: screenEnabledRef.current,
+    });
+  }, [sendWs]);
+
+  const stopAllLocalMedia = useCallback(() => {
+    if (micTrackRef.current) {
+      micTrackRef.current.stop();
+      micTrackRef.current = null;
+    }
+    if (cameraTrackRef.current) {
+      cameraTrackRef.current.stop();
+      cameraTrackRef.current = null;
+    }
+    if (screenVideoTrackRef.current) {
+      screenVideoTrackRef.current.stop();
+      screenVideoTrackRef.current = null;
+    }
+    if (screenAudioTrackRef.current) {
+      screenAudioTrackRef.current.stop();
+      screenAudioTrackRef.current = null;
+    }
+    setLocalCameraStream(null);
+    setLocalScreenStream(null);
+    audioEnabledRef.current = false;
+    videoEnabledRef.current = false;
+    screenEnabledRef.current = false;
+    setAudioEnabled(false);
+    setVideoEnabled(false);
+    setScreenEnabled(false);
+  }, []);
+
+  const closeAllPeers = useCallback(() => {
+    for (const slot of peerSlotsRef.current.values()) {
+      slot.pc.close();
+    }
+    peerSlotsRef.current.clear();
+    setRemoteStreams({});
+  }, []);
+
+  const createPeerSlot = useCallback(
+    (remotePeerId: string, isInitiator: boolean): PeerSlot => {
+      const existing = peerSlotsRef.current.get(remotePeerId);
+      if (existing) return existing;
+
+      const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
+
+      // Fixed 4 transceivers: 0=mic, 1=camera, 2=screen, 3=screenAudio
+      // Eliminates mid-call renegotiation when toggling mic/camera/screen
+      const micT = pc.addTransceiver('audio', { direction: 'sendrecv' });
+      const camT = pc.addTransceiver('video', { direction: 'sendrecv' });
+      const scrT = pc.addTransceiver('video', { direction: 'sendrecv' });
+      const scrAudT = pc.addTransceiver('audio', { direction: 'sendrecv' });
+
+      const slot: PeerSlot = {
+        pc,
+        micSender: micT.sender,
+        cameraSender: camT.sender,
+        screenSender: scrT.sender,
+        screenAudioSender: scrAudT.sender,
+        pendingIce: [],
+        remoteDescSet: false,
+      };
+
+      // Attach currently active local tracks immediately
+      if (micTrackRef.current) {
+        void slot.micSender.replaceTrack(micTrackRef.current);
+        void applySenderLimits(slot.micSender, 48_000, 'high');
+      }
+      if (cameraTrackRef.current) {
+        void slot.cameraSender.replaceTrack(cameraTrackRef.current);
+        const spec = getVideoQualitySpec(videoQualityRef.current, participantCountRef.current);
+        void applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
+      }
+      if (screenVideoTrackRef.current) {
+        void slot.screenSender.replaceTrack(screenVideoTrackRef.current);
+        void applySenderLimits(slot.screenSender, 900_000, 'medium');
+      }
+      if (screenAudioTrackRef.current) {
+        void slot.screenAudioSender.replaceTrack(screenAudioTrackRef.current);
+        void applySenderLimits(slot.screenAudioSender, 64_000, 'medium');
+      }
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          sendWs({
+            type: 'signal',
+            toPeerId: remotePeerId,
+            data: { kind: 'ice', candidate: event.candidate.toJSON() },
+          });
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const transceivers = pc.getTransceivers();
+        const index = transceivers.indexOf(event.transceiver);
+        const stream = new MediaStream([event.track]);
+
+        setRemoteStreams((prev) => {
+          const current = prev[remotePeerId] ?? {
+            audioStream: null,
+            cameraStream: null,
+            screenStream: null,
+            screenAudioStream: null,
+          };
+          const updated = { ...current };
+          if (index === 0) updated.audioStream = stream;
+          else if (index === 1) updated.cameraStream = stream;
+          else if (index === 2) updated.screenStream = stream;
+          else if (index === 3) updated.screenAudioStream = stream;
+          return { ...prev, [remotePeerId]: updated };
+        });
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed') {
+          pc.restartIce();
+        }
+      };
+
+      peerSlotsRef.current.set(remotePeerId, slot);
+
+      if (isInitiator) {
+        void (async () => {
+          try {
+            const offer = await pc.createOffer();
+            if (offer.sdp) {
+              offer.sdp = optimizeSdpForVoice(offer.sdp);
+            }
+            await pc.setLocalDescription(offer);
+            sendWs({
+              type: 'signal',
+              toPeerId: remotePeerId,
+              data: { kind: 'sdp', sdp: pc.localDescription },
+            });
+          } catch (err) {
+            console.error('Offer error:', err);
+          }
+        })();
+      }
+
+      return slot;
+    },
+    [sendWs]
+  );
+
+  const handleSignal = useCallback(
+    async (fromPeerId: string, data: { kind: string; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => {
+      const slot =
+        peerSlotsRef.current.get(fromPeerId) ??
+        createPeerSlot(fromPeerId, false);
+      const { pc } = slot;
+
+      try {
+        if (data.kind === 'sdp' && data.sdp) {
+          if (data.sdp.type === 'offer') {
+            await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+            slot.remoteDescSet = true;
+            for (const c of slot.pendingIce) {
+              await pc.addIceCandidate(new RTCIceCandidate(c));
+            }
+            slot.pendingIce = [];
+
+            // Ensure all transceivers are sendrecv before creating answer
+            for (const t of pc.getTransceivers()) {
+              t.direction = 'sendrecv';
+            }
+
+            const answer = await pc.createAnswer();
+            if (answer.sdp) {
+              answer.sdp = optimizeSdpForVoice(answer.sdp);
+            }
+            await pc.setLocalDescription(answer);
+            sendWs({
+              type: 'signal',
+              toPeerId: fromPeerId,
+              data: { kind: 'sdp', sdp: pc.localDescription },
+            });
+          } else if (data.sdp.type === 'answer') {
+            await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+            slot.remoteDescSet = true;
+            for (const c of slot.pendingIce) {
+              await pc.addIceCandidate(new RTCIceCandidate(c));
+            }
+            slot.pendingIce = [];
+          }
+        } else if (data.kind === 'ice' && data.candidate) {
+          if (slot.remoteDescSet) {
+            await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+          } else {
+            slot.pendingIce.push(data.candidate);
+          }
+        }
+      } catch (err) {
+        console.error('Signal handling error:', err);
+      }
+    },
+    [createPeerSlot, sendWs]
+  );
+
+  const toggleAudio = useCallback(
+    async (forceState?: boolean) => {
+      const next = forceState ?? !audioEnabledRef.current;
+      if (next) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+          const track = stream.getAudioTracks()[0];
+          micTrackRef.current = track;
+          for (const slot of peerSlotsRef.current.values()) {
+            await slot.micSender.replaceTrack(track);
+            await applySenderLimits(slot.micSender, 48_000, 'high');
+          }
+          audioEnabledRef.current = true;
+          setAudioEnabled(true);
+        } catch {
+          setErrorMsg('Não foi possível acessar o microfone.');
+          return false;
+        }
+      } else {
+        if (micTrackRef.current) {
+          micTrackRef.current.stop();
+          micTrackRef.current = null;
+        }
+        for (const slot of peerSlotsRef.current.values()) {
+          await slot.micSender.replaceTrack(null);
+        }
+        audioEnabledRef.current = false;
+        setAudioEnabled(false);
+      }
+      syncMediaState();
+      return true;
+    },
+    [syncMediaState]
+  );
+
+  const toggleVideo = useCallback(
+    async (forceState?: boolean) => {
+      const next = forceState ?? !videoEnabledRef.current;
+      if (next) {
+        try {
+          const spec = getVideoQualitySpec(videoQualityRef.current, participantCountRef.current);
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              width: { ideal: spec.width },
+              height: { ideal: spec.height },
+              frameRate: { ideal: spec.frameRate, max: spec.frameRate },
+            },
+          });
+          const track = stream.getVideoTracks()[0];
+          cameraTrackRef.current = track;
+          setLocalCameraStream(new MediaStream([track]));
+
+          for (const slot of peerSlotsRef.current.values()) {
+            await slot.cameraSender.replaceTrack(track);
+            await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
+          }
+          videoEnabledRef.current = true;
+          setVideoEnabled(true);
+        } catch {
+          setErrorMsg('Não foi possível acessar a câmera.');
+          return false;
+        }
+      } else {
+        if (cameraTrackRef.current) {
+          cameraTrackRef.current.stop();
+          cameraTrackRef.current = null;
+        }
+        setLocalCameraStream(null);
+        for (const slot of peerSlotsRef.current.values()) {
+          await slot.cameraSender.replaceTrack(null);
+        }
+        videoEnabledRef.current = false;
+        setVideoEnabled(false);
+      }
+      syncMediaState();
+      return true;
+    },
+    [syncMediaState]
+  );
+
+  const stopScreenShare = useCallback(async () => {
+    if (screenVideoTrackRef.current) {
+      screenVideoTrackRef.current.stop();
+      screenVideoTrackRef.current = null;
+    }
+    if (screenAudioTrackRef.current) {
+      screenAudioTrackRef.current.stop();
+      screenAudioTrackRef.current = null;
+    }
+    setLocalScreenStream(null);
+    for (const slot of peerSlotsRef.current.values()) {
+      await slot.screenSender.replaceTrack(null);
+      await slot.screenAudioSender.replaceTrack(null);
+    }
+    screenEnabledRef.current = false;
+    setScreenEnabled(false);
+    syncMediaState();
+  }, [syncMediaState]);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (screenEnabledRef.current) {
+      await stopScreenShare();
+      return;
+    }
+    try {
+      const spec = getScreenQualitySpec(screenQuality);
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          width: { ideal: spec.width },
+          height: { ideal: spec.height },
+          frameRate: { ideal: spec.frameRate, max: spec.frameRate },
+        },
+        audio: true,
+      });
+
+      const vTrack = stream.getVideoTracks()[0];
+      const aTrack = stream.getAudioTracks()[0] || null;
+      if ('contentHint' in vTrack) {
+        vTrack.contentHint = screenQuality === 'motion' ? 'motion' : 'detail';
+      }
+
+      vTrack.onended = () => {
+        void stopScreenShare();
+      };
+
+      screenVideoTrackRef.current = vTrack;
+      screenAudioTrackRef.current = aTrack;
+      setLocalScreenStream(new MediaStream([vTrack]));
+
+      for (const slot of peerSlotsRef.current.values()) {
+        await slot.screenSender.replaceTrack(vTrack);
+        await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium');
+        if (aTrack) {
+          await slot.screenAudioSender.replaceTrack(aTrack);
+          await applySenderLimits(slot.screenAudioSender, 64_000, 'medium');
+        }
+      }
+      screenEnabledRef.current = true;
+      setScreenEnabled(true);
+      syncMediaState();
+    } catch {
+      // User cancelled screen picker
+    }
+  }, [screenQuality, stopScreenShare, syncMediaState]);
+
+  const changeVideoQuality = useCallback(async (preset: VideoQualityPreset) => {
+    videoQualityRef.current = preset;
+    setVideoQuality(preset);
+    const spec = getVideoQualitySpec(preset, participantCountRef.current);
+
+    if (cameraTrackRef.current) {
+      try {
+        await cameraTrackRef.current.applyConstraints({
+          width: { ideal: spec.width },
+          height: { ideal: spec.height },
+          frameRate: { ideal: spec.frameRate, max: spec.frameRate },
+        });
+      } catch {
+        // Ignore constraint error if device doesn't support dynamic change
+      }
+    }
+    for (const slot of peerSlotsRef.current.values()) {
+      await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
+    }
+  }, []);
+
+  const joinRoom = useCallback(
+    async (name: string, startAudio: boolean, startVideo: boolean) => {
+      setErrorMsg('');
+      setPhase('connecting');
+
+      try {
+        const res = await fetch('/api/ice-servers');
+        if (res.ok) {
+          const data = (await res.json()) as { iceServers?: RTCIceServer[] };
+          if (data.iceServers?.length) {
+            iceServersRef.current = data.iceServers;
+          }
+        }
+      } catch {
+        // Fallback to default STUN
+      }
+
+      if (startAudio) await toggleAudio(true);
+      if (startVideo) await toggleVideo(true);
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        ws.send(
+          JSON.stringify({
+            type: 'join',
+            roomId,
+            name,
+            ownerToken: getSavedOwnerToken(roomId),
+            memberToken: getSavedMemberToken(roomId),
+            audioEnabled: audioEnabledRef.current,
+            videoEnabled: videoEnabledRef.current,
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data as string) as Record<string, unknown>;
+        const type = msg.type;
+
+        if (type === 'error') {
+          setErrorMsg((msg.message as string) || 'Erro na sala.');
+          setPhase('error');
+          stopAllLocalMedia();
+          return;
+        }
+
+        if (type === 'waiting') {
+          setWaitingState(msg as unknown as WaitingState);
+          setPhase('waiting');
+          return;
+        }
+
+        if (type === 'join-denied' || type === 'revoked') {
+          setErrorMsg((msg.reason as string) || 'Acesso negado.');
+          setPhase('denied');
+          stopAllLocalMedia();
+          closeAllPeers();
+          return;
+        }
+
+        if (type === 'joined') {
+          const peerId = msg.peerId as string;
+          const memberToken = msg.memberToken as string | undefined;
+          if (memberToken) {
+            saveMemberToken(roomId, memberToken);
+          }
+
+          myPeerIdRef.current = peerId;
+          setMyPeerId(peerId);
+          setIsOwner(Boolean(msg.isOwner));
+
+          const roomInfo = msg.room as { name: string; requireApprovalEveryTime: boolean };
+          setRoomName(roomInfo.name);
+          setRequireApprovalEveryTime(roomInfo.requireApprovalEveryTime);
+
+          const initialPeers = (msg.peers as PeerInfo[]) || [];
+          setPeers(initialPeers);
+          participantCountRef.current = initialPeers.length + 1;
+          setChatMessages((msg.chatHistory as ChatMessage[]) || []);
+          setWaitingState(null);
+          setPhase('in-call');
+
+          // Sync media state in case user enabled mic/cam before admission
+          syncMediaState();
+
+          // Initiate WebRTC connections to all peers already in the room
+          for (const peer of initialPeers) {
+            createPeerSlot(peer.peerId, true);
+          }
+          return;
+        }
+
+        if (type === 'peer-joined') {
+          const peer = msg.peer as PeerInfo;
+          setPeers((prev) => {
+            const next = [...prev.filter((p) => p.peerId !== peer.peerId), peer];
+            participantCountRef.current = next.length + 1;
+            return next;
+          });
+          if (videoQualityRef.current === 'auto') {
+            void changeVideoQuality('auto');
+          }
+          return;
+        }
+
+        if (type === 'peer-left') {
+          const leftId = msg.peerId as string;
+          const slot = peerSlotsRef.current.get(leftId);
+          if (slot) {
+            slot.pc.close();
+            peerSlotsRef.current.delete(leftId);
+          }
+          setPeers((prev) => {
+            const next = prev.filter((p) => p.peerId !== leftId);
+            participantCountRef.current = next.length + 1;
+            return next;
+          });
+          setRemoteStreams((prev) => {
+            const copy = { ...prev };
+            delete copy[leftId];
+            return copy;
+          });
+          return;
+        }
+
+        if (type === 'peer-media-state') {
+          const peerId = msg.peerId as string;
+          setPeers((prev) =>
+            prev.map((p) =>
+              p.peerId === peerId
+                ? {
+                    ...p,
+                    audioEnabled: Boolean(msg.audioEnabled),
+                    videoEnabled: Boolean(msg.videoEnabled),
+                    screenEnabled: Boolean(msg.screenEnabled),
+                  }
+                : p
+            )
+          );
+          return;
+        }
+
+        if (type === 'signal') {
+          void handleSignal(
+            msg.fromPeerId as string,
+            msg.data as { kind: string; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
+          );
+          return;
+        }
+
+        if (type === 'chat-message') {
+          const chatMessage = msg.message as ChatMessage;
+          setChatMessages((prev) => [...prev, chatMessage]);
+          return;
+        }
+
+        if (type === 'join-request') {
+          const req = msg.request as JoinRequestItem;
+          setJoinRequests((prev) => {
+            const exists = prev.some((r) => r.requestId === req.requestId);
+            return exists
+              ? prev.map((r) => (r.requestId === req.requestId ? req : r))
+              : [...prev, req];
+          });
+          return;
+        }
+
+        if (type === 'join-request-resolved') {
+          const reqId = msg.requestId as string;
+          setJoinRequests((prev) => prev.filter((r) => r.requestId !== reqId));
+          return;
+        }
+
+        if (type === 'room-settings') {
+          setRequireApprovalEveryTime(Boolean(msg.requireApprovalEveryTime));
+        }
+      };
+
+      ws.onclose = () => {
+        closeAllPeers();
+      };
+    },
+    [
+      changeVideoQuality,
+      closeAllPeers,
+      createPeerSlot,
+      handleSignal,
+      roomId,
+      stopAllLocalMedia,
+      syncMediaState,
+      toggleAudio,
+      toggleVideo,
+    ]
+  );
+
+  const leaveRoom = useCallback(() => {
+    wsRef.current?.close();
+    wsRef.current = null;
+    closeAllPeers();
+    stopAllLocalMedia();
+    setPeers([]);
+    setChatMessages([]);
+    setJoinRequests([]);
+    setPhase('lobby');
+  }, [closeAllPeers, stopAllLocalMedia]);
+
+  const sendChatMessage = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      sendWs({ type: 'chat-send', text: clean });
+    },
+    [sendWs]
+  );
+
+  const decideJoinRequest = useCallback(
+    (requestId: string, approve: boolean) => {
+      sendWs({ type: 'decide-join', requestId, approve });
+    },
+    [sendWs]
+  );
+
+  const toggleRequireApproval = useCallback(
+    (next: boolean) => {
+      sendWs({ type: 'owner-settings', requireApprovalEveryTime: next });
+    },
+    [sendWs]
+  );
+
+  const revokeMember = useCallback(
+    (memberId: string) => {
+      sendWs({ type: 'owner-revoke', memberId });
+    },
+    [sendWs]
+  );
+
+  useEffect(() => {
+    return () => {
+      wsRef.current?.close();
+      closeAllPeers();
+      stopAllLocalMedia();
+    };
+  }, [closeAllPeers, stopAllLocalMedia]);
+
+  return {
+    phase,
+    errorMsg,
+    waitingState,
+    roomName,
+    requireApprovalEveryTime,
+    myPeerId,
+    isOwner,
+    peers,
+    remoteStreams,
+    chatMessages,
+    joinRequests,
+    audioEnabled,
+    videoEnabled,
+    screenEnabled,
+    videoQuality,
+    screenQuality,
+    setScreenQuality,
+    localCameraStream,
+    localScreenStream,
+    joinRoom,
+    leaveRoom,
+    toggleAudio,
+    toggleVideo,
+    toggleScreenShare,
+    changeVideoQuality,
+    sendChatMessage,
+    decideJoinRequest,
+    toggleRequireApproval,
+    revokeMember,
+  };
+}

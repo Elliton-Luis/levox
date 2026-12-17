@@ -1,0 +1,273 @@
+import { useEffect, useState } from 'react';
+import { CallRoom } from './components/CallRoom';
+import { saveOwnerToken, useRoom } from './hooks/useRoom';
+
+const NAME_STORAGE_KEY = 'streamfree_display_name';
+
+function getRoomIdFromPath(): string | null {
+  const match = window.location.pathname.match(/^\/r\/([A-Za-z0-9_-]+)\/?$/);
+  return match ? match[1] : null;
+}
+
+function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
+  const [roomTitle, setRoomTitle] = useState('');
+  const [joinInput, setJoinInput] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreating(true);
+    setError('');
+    try {
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: roomTitle }),
+      });
+      if (!res.ok) throw new Error('Falha ao criar sala.');
+      const data = (await res.json()) as { roomId: string; ownerToken: string };
+      saveOwnerToken(data.roomId, data.ownerToken);
+      onEnterRoom(data.roomId);
+    } catch {
+      setError('Não foi possível criar a sala. Tente novamente.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = joinInput.trim();
+    if (!raw) return;
+    const match = raw.match(/\/r\/([A-Za-z0-9_-]+)/);
+    const id = match ? match[1] : raw;
+    onEnterRoom(id);
+  };
+
+  return (
+    <div className="center-page">
+      <div className="brand">
+        <h1>StreamFree</h1>
+        <p>Chamadas leves, gratuitas e sem limite de tempo para seu grupo.</p>
+      </div>
+
+      <div className="card-grid">
+        <form className="card" onSubmit={handleCreate}>
+          <h2>Criar nova sala</h2>
+          <p className="muted">
+            Gera um canal permanente com aprovação única. Você será o dono desta sala.
+          </p>
+          <input
+            className="input"
+            placeholder="Nome da sala (opcional)"
+            value={roomTitle}
+            onChange={(e) => setRoomTitle(e.target.value)}
+            maxLength={60}
+          />
+          {error && <p style={{ color: '#fca5a5', fontSize: '0.85rem' }}>{error}</p>}
+          <button className="btn btn-primary" type="submit" disabled={creating}>
+            {creating ? 'Criando...' : 'Criar sala'}
+          </button>
+        </form>
+
+        <form className="card" onSubmit={handleJoin}>
+          <h2>Entrar em uma sala</h2>
+          <p className="muted">Cole o link ou código compartilhado por alguém do grupo.</p>
+          <input
+            className="input"
+            placeholder="Link ou código da sala"
+            value={joinInput}
+            onChange={(e) => setJoinInput(e.target.value)}
+          />
+          <button className="btn btn-secondary" type="submit">
+            Ir para a sala
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function RoomView({ roomId, onBackHome }: { roomId: string; onBackHome: () => void }) {
+  const room = useRoom(roomId);
+  const [name, setName] = useState(() => localStorage.getItem(NAME_STORAGE_KEY) || '');
+  const [startAudio, setStartAudio] = useState(true);
+  const [startVideo, setStartVideo] = useState(false);
+  const [meta, setMeta] = useState<{
+    loaded: boolean;
+    exists: boolean;
+    name: string;
+    activeCount: number;
+  }>({ loaded: false, exists: true, name: 'Sala Privada', activeCount: 0 });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/rooms/${encodeURIComponent(roomId)}`)
+      .then(async (res) => {
+        if (!res.ok) return { exists: false };
+        return res.json();
+      })
+      .then((data: { exists: boolean; name?: string; activeCount?: number }) => {
+        if (cancelled) return;
+        setMeta({
+          loaded: true,
+          exists: Boolean(data.exists),
+          name: data.name || 'Sala Privada',
+          activeCount: data.activeCount || 0,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setMeta((m) => ({ ...m, loaded: true }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId]);
+
+  if (room.phase === 'in-call') {
+    return (
+      <CallRoom
+        roomName={room.roomName}
+        myName={name.trim() || 'Convidado'}
+        myPeerId={room.myPeerId}
+        isOwner={room.isOwner}
+        requireApprovalEveryTime={room.requireApprovalEveryTime}
+        peers={room.peers}
+        remoteStreams={room.remoteStreams}
+        chatMessages={room.chatMessages}
+        joinRequests={room.joinRequests}
+        audioEnabled={room.audioEnabled}
+        videoEnabled={room.videoEnabled}
+        screenEnabled={room.screenEnabled}
+        videoQuality={room.videoQuality}
+        screenQuality={room.screenQuality}
+        localCameraStream={room.localCameraStream}
+        localScreenStream={room.localScreenStream}
+        onToggleAudio={() => void room.toggleAudio()}
+        onToggleVideo={() => void room.toggleVideo()}
+        onToggleScreen={() => void room.toggleScreenShare()}
+        onChangeVideoQuality={(q) => void room.changeVideoQuality(q)}
+        onChangeScreenQuality={room.setScreenQuality}
+        onSendChat={room.sendChatMessage}
+        onDecideJoin={room.decideJoinRequest}
+        onToggleRequireApproval={room.toggleRequireApproval}
+        onRevokeMember={room.revokeMember}
+        onLeave={room.leaveRoom}
+      />
+    );
+  }
+
+  if (room.phase === 'waiting') {
+    return (
+      <div className="center-page">
+        <div className="card card-single">
+          <h2>Aguardando aprovação</h2>
+          <p className="muted">{room.waitingState?.message}</p>
+          <button className="btn btn-secondary" onClick={room.leaveRoom}>
+            Cancelar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (room.phase === 'denied' || room.phase === 'error' || (meta.loaded && !meta.exists)) {
+    return (
+      <div className="center-page">
+        <div className="card card-single">
+          <h2>{!meta.exists ? 'Sala não encontrada' : 'Não foi possível entrar'}</h2>
+          <p className="muted">
+            {room.errorMsg || 'Verifique se o link está correto ou crie uma nova sala.'}
+          </p>
+          <button className="btn btn-primary" onClick={onBackHome}>
+            Voltar ao início
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="center-page">
+      <form
+        className="card card-single"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const clean = name.trim() || 'Convidado';
+          localStorage.setItem(NAME_STORAGE_KEY, clean);
+          void room.joinRoom(clean, startAudio, startVideo);
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2>{meta.name}</h2>
+          <span className="badge">{meta.activeCount} na sala</span>
+        </div>
+        <p className="muted">Escolha seu nome e quais canais quer ligar ao entrar.</p>
+
+        <input
+          className="input"
+          placeholder="Seu nome ou apelido"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={32}
+          autoFocus
+        />
+
+        <div className="toggle-row">
+          <button
+            type="button"
+            className={`btn ${startAudio ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setStartAudio((v) => !v)}
+          >
+            {startAudio ? 'Mic: Ligado' : 'Mic: Mudo'}
+          </button>
+          <button
+            type="button"
+            className={`btn ${startVideo ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setStartVideo((v) => !v)}
+          >
+            {startVideo ? 'Câmera: Ligada' : 'Câmera: Off'}
+          </button>
+        </div>
+
+        <button
+          className="btn btn-primary"
+          type="submit"
+          disabled={room.phase === 'connecting'}
+        >
+          {room.phase === 'connecting' ? 'Conectando...' : 'Entrar na chamada'}
+        </button>
+
+        <button type="button" className="btn btn-secondary" onClick={onBackHome}>
+          Voltar
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export function App() {
+  const [roomId, setRoomId] = useState<string | null>(() => getRoomIdFromPath());
+
+  useEffect(() => {
+    const onPop = () => setRoomId(getRoomIdFromPath());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const navigateToRoom = (id: string) => {
+    window.history.pushState({}, '', `/r/${id}`);
+    setRoomId(id);
+  };
+
+  const navigateHome = () => {
+    window.history.pushState({}, '', '/');
+    setRoomId(null);
+  };
+
+  if (roomId) {
+    return <RoomView roomId={roomId} onBackHome={navigateHome} />;
+  }
+  return <HomeView onEnterRoom={navigateToRoom} />;
+}

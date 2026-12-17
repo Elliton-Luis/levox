@@ -1,0 +1,83 @@
+import { useEffect, useRef } from 'react';
+
+interface VideoTileProps {
+  name: string;
+  isLocal?: boolean;
+  isOwner?: boolean;
+  audioEnabled: boolean;
+  videoEnabled: boolean;
+  videoStream: MediaStream | null;
+  audioStream?: MediaStream | null;
+  screenAudioStream?: MediaStream | null;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2);
+  return `${parts[0][0] || ''}${parts[1][0] || ''}`;
+}
+
+export function VideoTile({
+  name,
+  isLocal,
+  isOwner,
+  audioEnabled,
+  videoEnabled,
+  videoStream,
+  audioStream,
+  screenAudioStream,
+}: VideoTileProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const screenAudioRef = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (videoEnabled && videoStream) {
+      el.srcObject = videoStream;
+    } else {
+      el.srcObject = null;
+    }
+  }, [videoEnabled, videoStream]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || isLocal) return;
+    el.srcObject = audioStream || null;
+  }, [audioStream, isLocal]);
+
+  useEffect(() => {
+    const el = screenAudioRef.current;
+    if (!el || isLocal) return;
+    el.srcObject = screenAudioStream || null;
+  }, [screenAudioStream, isLocal]);
+
+  return (
+    <div className="tile">
+      {videoEnabled && videoStream ? (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className={isLocal ? 'mirror' : undefined}
+        />
+      ) : (
+        <div className="avatar-circle">{getInitials(name)}</div>
+      )}
+
+      {/* Audio channels are kept independent of video so voice works even with cam off */}
+      {!isLocal && <audio ref={audioRef} autoPlay playsInline />}
+      {!isLocal && <audio ref={screenAudioRef} autoPlay playsInline />}
+
+      <div className="tile-footer">
+        <span className="tile-name">
+          <span>{isLocal ? `${name} (Você)` : name}</span>
+          {isOwner && <span className="badge badge-owner">Dono</span>}
+          {!audioEnabled && <span className="mic-off-pill">Mudo</span>}
+        </span>
+      </div>
+    </div>
+  );
+}

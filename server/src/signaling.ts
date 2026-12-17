@@ -1,0 +1,594 @@
+import { WebSocket, WebSocketServer } from 'ws';
+import type { IncomingMessage } from 'node:http';
+import type { Server } from 'node:http';
+import {
+  generateShortId,
+  generateToken,
+  getRoom,
+  hashToken,
+  updateRoom,
+} from './store.js';
+import type {
+  ActiveRoom,
+  ChatMessage,
+  Participant,
+  PendingJoinRequest,
+  RoomRecord,
+} from './types.js';
+
+const activeRooms = new Map<string, ActiveRoom>();
+
+interface WsMeta {
+  roomId?: string;
+  peerId?: string;
+  requestId?: string;
+  isAlive: boolean;
+}
+
+const wsMetaMap = new WeakMap<WebSocket, WsMeta>();
+
+export function getActiveParticipantCount(roomId: string): number {
+  return activeRooms.get(roomId)?.participants.size ?? 0;
+}
+
+function send(ws: WebSocket, payload: unknown): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcast(room: ActiveRoom, payload: unknown, excludePeerId?: string): void {
+  const raw = JSON.stringify(payload);
+  for (const p of room.participants.values()) {
+    if (p.peerId !== excludePeerId && p.ws.readyState === WebSocket.OPEN) {
+      p.ws.send(raw);
+    }
+  }
+}
+
+function getOrCreateActiveRoom(roomId: string): ActiveRoom {
+  let active = activeRooms.get(roomId);
+  if (!active) {
+    active = {
+      roomId,
+      participants: new Map(),
+      chatHistory: [],
+      pendingRequests: new Map(),
+    };
+    activeRooms.set(roomId, active);
+  }
+  return active;
+}
+
+function hasOwnerInRoom(active: ActiveRoom): boolean {
+  for (const p of active.participants.values()) {
+    if (p.isOwner) return true;
+  }
+  return false;
+}
+
+function getOwnerParticipant(active: ActiveRoom): Participant | undefined {
+  for (const p of active.participants.values()) {
+    if (p.isOwner) return p;
+  }
+  return undefined;
+}
+
+function getPublicParticipants(active: ActiveRoom) {
+  return Array.from(active.participants.values()).map((p) => ({
+    peerId: p.peerId,
+    memberId: p.memberId,
+    name: p.name,
+    isOwner: p.isOwner,
+    audioEnabled: p.audioEnabled,
+    videoEnabled: p.videoEnabled,
+    screenEnabled: p.screenEnabled,
+  }));
+}
+
+function getVoteSummary(active: ActiveRoom, req: PendingJoinRequest) {
+  const totalVoters = active.participants.size;
+  const needed = totalVoters > 0 ? Math.floor(totalVoters / 2) + 1 : 1;
+  let yesCount = 0;
+  let noCount = 0;
+
+  for (const [voterPeerId, vote] of req.votes.entries()) {
+    if (!active.participants.has(voterPeerId)) {
+      req.votes.delete(voterPeerId);
+      continue;
+    }
+    if (vote) yesCount++;
+    else noCount++;
+  }
+
+  return { totalVoters, needed, yesCount, noCount };
+}
+
+function serializeJoinRequest(active: ActiveRoom, req: PendingJoinRequest) {
+  const ownerPresent = hasOwnerInRoom(active);
+  const summary = getVoteSummary(active, req);
+  return {
+    requestId: req.requestId,
+    name: req.name,
+    mode: ownerPresent ? ('owner' as const) : ('vote' as const),
+    ...summary,
+  };
+}
+
+function notifyPendingRequestsState(active: ActiveRoom): void {
+  if (active.pendingRequests.size === 0) return;
+
+  const owner = getOwnerParticipant(active);
+  const totalParticipants = active.participants.size;
+
+  for (const req of active.pendingRequests.values()) {
+    if (totalParticipants === 0) {
+      req.votes.clear();
+      send(req.ws, {
+        type: 'waiting',
+        requestId: req.requestId,
+        mode: 'empty',
+        message: 'Aguardando o dono ou um membro aprovado entrar na sala...',
+      });
+      continue;
+    }
+
+    if (owner) {
+      send(req.ws, {
+        type: 'waiting',
+        requestId: req.requestId,
+        mode: 'owner',
+        message: 'Aguardando o dono da sala aceitar sua entrada...',
+      });
+      send(owner.ws, {
+        type: 'join-request',
+        request: serializeJoinRequest(active, req),
+      });
+    } else {
+      const serialized = serializeJoinRequest(active, req);
+      send(req.ws, {
+        type: 'waiting',
+        requestId: req.requestId,
+        mode: 'vote',
+        yesCount: serialized.yesCount,
+        noCount: serialized.noCount,
+        needed: serialized.needed,
+        totalVoters: serialized.totalVoters,
+        message: `Votação aberta entre os participantes (${serialized.yesCount}/${serialized.needed} votos necessários)...`,
+      });
+      broadcast(active, {
+        type: 'join-request',
+        request: serialized,
+      });
+    }
+  }
+}
+
+function admitParticipant(
+  room: RoomRecord,
+  active: ActiveRoom,
+  ws: WebSocket,
+  options: {
+    name: string;
+    isOwner: boolean;
+    memberId: string;
+    memberToken?: string;
+    audioEnabled: boolean;
+    videoEnabled: boolean;
+  }
+): void {
+  const peerId = generateShortId();
+  const participant: Participant = {
+    peerId,
+    memberId: options.memberId,
+    name: options.name,
+    isOwner: options.isOwner,
+    audioEnabled: options.audioEnabled,
+    videoEnabled: options.videoEnabled,
+    screenEnabled: false,
+    ws,
+  };
+
+  const meta = wsMetaMap.get(ws);
+  if (meta) {
+    meta.roomId = room.id;
+    meta.peerId = peerId;
+    meta.requestId = undefined;
+  }
+
+  const existingPeers = getPublicParticipants(active);
+  active.participants.set(peerId, participant);
+
+  send(ws, {
+    type: 'joined',
+    peerId,
+    memberId: participant.memberId,
+    memberToken: options.memberToken,
+    isOwner: participant.isOwner,
+    room: {
+      id: room.id,
+      name: room.name,
+      requireApprovalEveryTime: room.requireApprovalEveryTime,
+    },
+    peers: existingPeers,
+    chatHistory: active.chatHistory,
+  });
+
+  broadcast(
+    active,
+    {
+      type: 'peer-joined',
+      peer: {
+        peerId: participant.peerId,
+        memberId: participant.memberId,
+        name: participant.name,
+        isOwner: participant.isOwner,
+        audioEnabled: participant.audioEnabled,
+        videoEnabled: participant.videoEnabled,
+        screenEnabled: participant.screenEnabled,
+      },
+    },
+    peerId
+  );
+
+  // Notify newly joined approved member/owner about any waiting requests
+  notifyPendingRequestsState(active);
+}
+
+function approvePendingRequest(room: RoomRecord, active: ActiveRoom, req: PendingJoinRequest): void {
+  active.pendingRequests.delete(req.requestId);
+
+  let memberId = generateShortId();
+  const existing = room.approvedMembers[req.candidateTokenHash];
+  if (existing) {
+    memberId = existing.memberId;
+    existing.name = req.name;
+  } else {
+    room.approvedMembers[req.candidateTokenHash] = {
+      memberId,
+      name: req.name,
+      approvedAt: Date.now(),
+    };
+  }
+  updateRoom(room);
+
+  broadcast(active, { type: 'join-request-resolved', requestId: req.requestId, approved: true });
+
+  admitParticipant(room, active, req.ws, {
+    name: req.name,
+    isOwner: false,
+    memberId,
+    memberToken: req.candidateToken,
+    audioEnabled: false,
+    videoEnabled: false,
+  });
+}
+
+function denyPendingRequest(active: ActiveRoom, req: PendingJoinRequest, reason = 'Entrada recusada.'): void {
+  active.pendingRequests.delete(req.requestId);
+  const meta = wsMetaMap.get(req.ws);
+  if (meta) {
+    meta.requestId = undefined;
+  }
+  send(req.ws, { type: 'join-denied', reason });
+  broadcast(active, { type: 'join-request-resolved', requestId: req.requestId, approved: false });
+}
+
+function evaluateVotesForRequest(room: RoomRecord, active: ActiveRoom, req: PendingJoinRequest): void {
+  if (active.participants.size === 0) return;
+
+  const { totalVoters, needed, yesCount, noCount } = getVoteSummary(active, req);
+
+  if (yesCount >= needed) {
+    approvePendingRequest(room, active, req);
+    return;
+  }
+
+  if (noCount > totalVoters - needed) {
+    denyPendingRequest(active, req, 'A maioria dos participantes não aprovou a entrada.');
+    return;
+  }
+
+  const serialized = serializeJoinRequest(active, req);
+  broadcast(active, { type: 'join-request', request: serialized });
+  send(req.ws, {
+    type: 'waiting',
+    requestId: req.requestId,
+    mode: 'vote',
+    yesCount: serialized.yesCount,
+    noCount: serialized.noCount,
+    needed: serialized.needed,
+    totalVoters: serialized.totalVoters,
+    message: `Votação em andamento (${serialized.yesCount}/${serialized.needed} votos para entrar)...`,
+  });
+}
+
+function cleanupConnection(ws: WebSocket): void {
+  const meta = wsMetaMap.get(ws);
+  if (!meta || !meta.roomId) return;
+
+  const room = getRoom(meta.roomId);
+  const active = activeRooms.get(meta.roomId);
+  if (!active) return;
+
+  if (meta.requestId) {
+    const req = active.pendingRequests.get(meta.requestId);
+    if (req) {
+      active.pendingRequests.delete(meta.requestId);
+      broadcast(active, { type: 'join-request-resolved', requestId: meta.requestId, approved: false });
+    }
+  }
+
+  if (meta.peerId) {
+    const removed = active.participants.get(meta.peerId);
+    if (removed) {
+      active.participants.delete(meta.peerId);
+      broadcast(active, { type: 'peer-left', peerId: meta.peerId });
+
+      // Remove this peer's votes from any pending requests
+      for (const req of active.pendingRequests.values()) {
+        req.votes.delete(meta.peerId);
+      }
+
+      if (active.participants.size === 0) {
+        // Last participant left: 100% of ephemeral chat is wiped!
+        active.chatHistory = [];
+        notifyPendingRequestsState(active);
+      } else if (room) {
+        // Re-evaluate votes or transition from owner->vote if owner left
+        for (const req of Array.from(active.pendingRequests.values())) {
+          if (!hasOwnerInRoom(active)) {
+            evaluateVotesForRequest(room, active, req);
+          }
+        }
+        notifyPendingRequestsState(active);
+      }
+    }
+  }
+
+  if (active.participants.size === 0 && active.pendingRequests.size === 0) {
+    activeRooms.delete(active.roomId);
+  }
+}
+
+export function attachSignaling(server: Server): WebSocketServer {
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      const meta = wsMetaMap.get(ws);
+      if (!meta) continue;
+      if (!meta.isAlive) {
+        ws.terminate();
+        continue;
+      }
+      meta.isAlive = false;
+      ws.ping();
+    }
+  }, 25000);
+
+  wss.on('close', () => clearInterval(heartbeat));
+
+  wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
+    wsMetaMap.set(ws, { isAlive: true });
+
+    ws.on('pong', () => {
+      const meta = wsMetaMap.get(ws);
+      if (meta) meta.isAlive = true;
+    });
+
+    ws.on('close', () => {
+      cleanupConnection(ws);
+    });
+
+    ws.on('message', (rawData) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(rawData.toString('utf-8')) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      const type = msg.type;
+      if (typeof type !== 'string') return;
+
+      const meta = wsMetaMap.get(ws);
+      if (!meta) return;
+
+      if (type === 'join') {
+        const roomId = typeof msg.roomId === 'string' ? msg.roomId.trim() : '';
+        const name = (typeof msg.name === 'string' ? msg.name : 'Convidado').trim().slice(0, 32) || 'Convidado';
+        const ownerToken = typeof msg.ownerToken === 'string' ? msg.ownerToken : '';
+        const memberToken = typeof msg.memberToken === 'string' ? msg.memberToken : '';
+        const audioEnabled = Boolean(msg.audioEnabled);
+        const videoEnabled = Boolean(msg.videoEnabled);
+
+        const room = getRoom(roomId);
+        if (!room) {
+          send(ws, { type: 'error', code: 'ROOM_NOT_FOUND', message: 'Sala não encontrada.' });
+          return;
+        }
+
+        const active = getOrCreateActiveRoom(roomId);
+
+        // 1. Check owner
+        const isOwner = ownerToken.length > 0 && hashToken(ownerToken) === room.ownerTokenHash;
+        if (isOwner) {
+          admitParticipant(room, active, ws, {
+            name,
+            isOwner: true,
+            memberId: 'owner',
+            audioEnabled,
+            videoEnabled,
+          });
+          return;
+        }
+
+        // 2. Check existing member token
+        const candidateToken = memberToken.length >= 16 ? memberToken : generateToken();
+        const candidateHash = hashToken(candidateToken);
+        const approved = room.approvedMembers[candidateHash];
+
+        if (approved && room.revokedMemberIds.includes(approved.memberId)) {
+          send(ws, {
+            type: 'join-denied',
+            reason: 'Seu acesso a esta sala foi revogado pelo dono.',
+          });
+          return;
+        }
+
+        if (approved && !room.requireApprovalEveryTime) {
+          approved.name = name;
+          updateRoom(room);
+          admitParticipant(room, active, ws, {
+            name,
+            isOwner: false,
+            memberId: approved.memberId,
+            memberToken: candidateToken,
+            audioEnabled,
+            videoEnabled,
+          });
+          return;
+        }
+
+        // 3. Put in waiting room (owner approval or majority vote)
+        const requestId = generateShortId();
+        meta.roomId = roomId;
+        meta.requestId = requestId;
+
+        const pending: PendingJoinRequest = {
+          requestId,
+          name,
+          candidateToken,
+          candidateTokenHash: candidateHash,
+          ws,
+          votes: new Map(),
+          createdAt: Date.now(),
+        };
+
+        active.pendingRequests.set(requestId, pending);
+        notifyPendingRequestsState(active);
+        return;
+      }
+
+      // All following messages require an active participant
+      if (!meta.roomId || !meta.peerId) return;
+      const room = getRoom(meta.roomId);
+      const active = activeRooms.get(meta.roomId);
+      if (!room || !active) return;
+
+      const sender = active.participants.get(meta.peerId);
+      if (!sender) return;
+
+      if (type === 'decide-join') {
+        const requestId = typeof msg.requestId === 'string' ? msg.requestId : '';
+        const approve = Boolean(msg.approve);
+        const pending = active.pendingRequests.get(requestId);
+        if (!pending) return;
+
+        if (sender.isOwner) {
+          if (approve) {
+            approvePendingRequest(room, active, pending);
+          } else {
+            denyPendingRequest(active, pending, 'O dono da sala não autorizou sua entrada.');
+          }
+          return;
+        }
+
+        // Non-owner can only vote if owner is NOT in the room
+        if (hasOwnerInRoom(active)) return;
+
+        pending.votes.set(sender.peerId, approve);
+        evaluateVotesForRequest(room, active, pending);
+        return;
+      }
+
+      if (type === 'signal') {
+        const toPeerId = typeof msg.toPeerId === 'string' ? msg.toPeerId : '';
+        const target = active.participants.get(toPeerId);
+        if (!target) return;
+        send(target.ws, {
+          type: 'signal',
+          fromPeerId: sender.peerId,
+          data: msg.data,
+        });
+        return;
+      }
+
+      if (type === 'media-state') {
+        sender.audioEnabled = Boolean(msg.audioEnabled);
+        sender.videoEnabled = Boolean(msg.videoEnabled);
+        sender.screenEnabled = Boolean(msg.screenEnabled);
+
+        broadcast(
+          active,
+          {
+            type: 'peer-media-state',
+            peerId: sender.peerId,
+            audioEnabled: sender.audioEnabled,
+            videoEnabled: sender.videoEnabled,
+            screenEnabled: sender.screenEnabled,
+          },
+          sender.peerId
+        );
+        return;
+      }
+
+      if (type === 'chat-send') {
+        const rawText = typeof msg.text === 'string' ? msg.text.trim() : '';
+        if (!rawText) return;
+        const text = rawText.slice(0, 2000);
+
+        const chatMessage: ChatMessage = {
+          id: generateShortId(),
+          peerId: sender.peerId,
+          memberId: sender.memberId,
+          name: sender.name,
+          text,
+          timestamp: Date.now(),
+        };
+
+        active.chatHistory.push(chatMessage);
+        broadcast(active, { type: 'chat-message', message: chatMessage });
+        return;
+      }
+
+      if (type === 'owner-settings') {
+        if (!sender.isOwner) return;
+        room.requireApprovalEveryTime = Boolean(msg.requireApprovalEveryTime);
+        updateRoom(room);
+
+        broadcast(active, {
+          type: 'room-settings',
+          requireApprovalEveryTime: room.requireApprovalEveryTime,
+        });
+        return;
+      }
+
+      if (type === 'owner-revoke') {
+        if (!sender.isOwner) return;
+        const targetMemberId = typeof msg.memberId === 'string' ? msg.memberId : '';
+        if (!targetMemberId || targetMemberId === 'owner') return;
+
+        if (!room.revokedMemberIds.includes(targetMemberId)) {
+          room.revokedMemberIds.push(targetMemberId);
+        }
+        for (const [hash, member] of Object.entries(room.approvedMembers)) {
+          if (member.memberId === targetMemberId) {
+            delete room.approvedMembers[hash];
+          }
+        }
+        updateRoom(room);
+
+        for (const p of Array.from(active.participants.values())) {
+          if (p.memberId === targetMemberId) {
+            send(p.ws, { type: 'revoked', reason: 'Você foi removido e revogado pelo dono da sala.' });
+            p.ws.close(4003, 'Revoked');
+          }
+        }
+      }
+    });
+  });
+
+  return wss;
+}

@@ -1,0 +1,48 @@
+export type VideoQualityPreset = 'auto' | 'eco' | 'balanced' | 'hd';
+export type ScreenQualityPreset = 'detail' | 'motion';
+
+export interface PeerInfo {
+  peerId: string;
+  memberId: string;
+  name: string;
+  isOwner: boolean;
+  audioEnabled: boolean;
+  videoEnabled: boolean;
+  screenEnabled: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  peerId: string;
+  memberId: string;
+  name: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface JoinRequestItem {
+  requestId: string;
+  name: string;
+  mode: 'owner' | 'vote';
+  totalVoters: number;
+  needed: number;
+  yesCount: number;
+  noCount: number;
+}
+
+export interface WaitingState {
+  requestId: string;
+  mode: 'empty' | 'owner' | 'vote';
+  message: string;
+  yesCount?: number;
+  noCount?: number;
+  needed?: number;
+  totalVoters?: number;
+}
+
+export interface RemoteStreams {
+  audioStream: MediaStream | null;
+  cameraStream: MediaStream | null;
+  screenStream: MediaStream | null;
+  screenAudioStream: MediaStream | null;
+}
