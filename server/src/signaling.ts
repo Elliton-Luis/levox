@@ -84,6 +84,7 @@ function getPublicParticipants(active: ActiveRoom) {
     audioEnabled: p.audioEnabled,
     videoEnabled: p.videoEnabled,
     screenEnabled: p.screenEnabled,
+    tag: p.tag || '',
   }));
 }
 
@@ -228,6 +229,7 @@ function admitParticipant(
         audioEnabled: participant.audioEnabled,
         videoEnabled: participant.videoEnabled,
         screenEnabled: participant.screenEnabled,
+        tag: participant.tag || '',
       },
     },
     peerId
@@ -534,6 +536,13 @@ export function attachSignaling(server: Server): WebSocketServer {
           },
           sender.peerId
         );
+        return;
+      }
+
+      if (type === 'peer-tag') {
+        const nextTag = typeof msg.tag === 'string' ? msg.tag.trim().slice(0, 24) : '';
+        sender.tag = nextTag;
+        broadcast(active, { type: 'peer-tag', peerId: sender.peerId, tag: nextTag }, sender.peerId);
         return;
       }
 

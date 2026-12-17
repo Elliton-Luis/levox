@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type {
-  BoardStroke,
-  ChatMessage,
-  JoinRequestItem,
-  PeerInfo,
-  RemoteStreams,
-  ScreenQualityPreset,
-  VideoQualityPreset,
+import {
+  ROOM_TAGS,
+  type BoardStroke,
+  type ChatMessage,
+  type JoinRequestItem,
+  type PeerInfo,
+  type RemoteStreams,
+  type ScreenQualityPreset,
+  type VideoQualityPreset,
 } from '../types';
 import { VideoTile } from './VideoTile';
 import { Whiteboard } from './Whiteboard';
@@ -27,6 +28,7 @@ interface CallRoomProps {
   audioEnabled: boolean;
   videoEnabled: boolean;
   screenEnabled: boolean;
+  myTag: string;
   videoQuality: VideoQualityPreset;
   screenQuality: ScreenQualityPreset;
   localCameraStream: MediaStream | null;
@@ -34,6 +36,7 @@ interface CallRoomProps {
   onToggleAudio: () => void;
   onToggleVideo: () => void;
   onToggleScreen: () => void;
+  onChangeTag: (tag: string) => void;
   onChangeVideoQuality: (q: VideoQualityPreset) => void;
   onChangeScreenQuality: (q: ScreenQualityPreset) => void;
   onSendChat: (text: string) => void;
@@ -62,6 +65,7 @@ export function CallRoom({
   audioEnabled,
   videoEnabled,
   screenEnabled,
+  myTag,
   videoQuality,
   screenQuality,
   localCameraStream,
@@ -69,6 +73,7 @@ export function CallRoom({
   onToggleAudio,
   onToggleVideo,
   onToggleScreen,
+  onChangeTag,
   onChangeVideoQuality,
   onChangeScreenQuality,
   onSendChat,
@@ -82,6 +87,7 @@ export function CallRoom({
 }: CallRoomProps) {
   const [sidebar, setSidebar] = useState<'none' | 'chat' | 'people'>('none');
   const [boardOpen, setBoardOpen] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabHidden, setTabHidden] = useState(() => document.hidden);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -238,6 +244,7 @@ export function CallRoom({
                   name={myName}
                   isLocal
                   isOwner={isOwner}
+                  tag={myTag}
                   audioEnabled={audioEnabled}
                   videoEnabled={videoEnabled}
                   videoStream={localCameraStream}
@@ -247,6 +254,7 @@ export function CallRoom({
                     key={peer.peerId}
                     name={peer.name}
                     isOwner={peer.isOwner}
+                    tag={peer.tag}
                     tabHidden={tabHidden}
                     audioEnabled={peer.audioEnabled}
                     videoEnabled={peer.videoEnabled}
@@ -268,6 +276,7 @@ export function CallRoom({
                   name={myName}
                   isLocal
                   isOwner={isOwner}
+                  tag={myTag}
                   audioEnabled={audioEnabled}
                   videoEnabled={videoEnabled}
                   videoStream={localCameraStream}
@@ -277,6 +286,7 @@ export function CallRoom({
                     key={peer.peerId}
                     name={peer.name}
                     isOwner={peer.isOwner}
+                    tag={peer.tag}
                     tabHidden={tabHidden}
                     audioEnabled={peer.audioEnabled}
                     videoEnabled={peer.videoEnabled}
@@ -293,6 +303,7 @@ export function CallRoom({
                 name={myName}
                 isLocal
                 isOwner={isOwner}
+                tag={myTag}
                 audioEnabled={audioEnabled}
                 videoEnabled={videoEnabled}
                 videoStream={localCameraStream}
@@ -302,6 +313,7 @@ export function CallRoom({
                   key={peer.peerId}
                   name={peer.name}
                   isOwner={peer.isOwner}
+                  tag={peer.tag}
                   tabHidden={tabHidden}
                   audioEnabled={peer.audioEnabled}
                   videoEnabled={peer.videoEnabled}
@@ -444,6 +456,13 @@ export function CallRoom({
         </button>
 
         <button
+          className={`ctrl-btn desktop-only ${myTag || tagsOpen ? 'active' : ''}`}
+          onClick={() => setTagsOpen((v) => !v)}
+        >
+          {myTag || 'Tags'}
+        </button>
+
+        <button
           className={`ctrl-btn desktop-only ${sidebar === 'chat' ? 'active' : ''}`}
           onClick={() => setSidebar((s) => (s === 'chat' ? 'none' : 'chat'))}
         >
@@ -502,6 +521,16 @@ export function CallRoom({
               }}
             >
               {boardOpen ? 'Fechar quadro branco' : 'Abrir quadro branco'}
+            </button>
+
+            <button
+              className={`btn ${myTag ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                setTagsOpen(true);
+                setMobileMenuOpen(false);
+              }}
+            >
+              {myTag ? `Tag: ${myTag}` : 'Escolher tag de status'}
             </button>
 
             <button
@@ -578,6 +607,44 @@ export function CallRoom({
             >
               Sair da chamada
             </button>
+          </div>
+        </div>
+      )}
+
+      {tagsOpen && (
+        <div className="mobile-menu-backdrop" onClick={() => setTagsOpen(false)}>
+          <div className="mobile-menu-sheet tags-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="mobile-menu-header">
+              <strong>Escolha sua tag</strong>
+              <button className="btn btn-secondary btn-sm" onClick={() => setTagsOpen(false)}>
+                Fechar
+              </button>
+            </div>
+            <div className="tags-grid">
+              {ROOM_TAGS.map((tag) => (
+                <button
+                  key={tag}
+                  className={`tag-chip ${myTag === tag ? 'selected' : ''}`}
+                  onClick={() => {
+                    onChangeTag(myTag === tag ? '' : tag);
+                    setTagsOpen(false);
+                  }}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+            {myTag && (
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  onChangeTag('');
+                  setTagsOpen(false);
+                }}
+              >
+                Remover tag
+              </button>
+            )}
           </div>
         </div>
       )}

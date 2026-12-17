@@ -790,3 +790,47 @@ button {
   touch-action: none;
   cursor: crosshair;
 }
+
+/* Status Tags */
+.tile-tag {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: var(--overlay-pill);
+  color: var(--overlay-pill-text);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  pointer-events: none;
+}
+
+.tags-modal {
+  border-radius: 16px;
+  margin: auto 12px;
+}
+
+.tags-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tag-chip {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.84rem;
+  text-align: left;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.tag-chip:hover {
+  background: var(--surface-hover);
+}
+
+.tag-chip.selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-text);
+}

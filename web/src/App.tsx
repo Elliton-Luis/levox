@@ -163,6 +163,7 @@ function RoomView({
         audioEnabled={room.audioEnabled}
         videoEnabled={room.videoEnabled}
         screenEnabled={room.screenEnabled}
+        myTag={room.myTag}
         videoQuality={room.videoQuality}
         screenQuality={room.screenQuality}
         localCameraStream={room.localCameraStream}
@@ -170,6 +171,7 @@ function RoomView({
         onToggleAudio={() => void room.toggleAudio()}
         onToggleVideo={() => void room.toggleVideo()}
         onToggleScreen={() => void room.toggleScreenShare()}
+        onChangeTag={room.setMyTag}
         onChangeVideoQuality={(q) => void room.changeVideoQuality(q)}
         onChangeScreenQuality={room.setScreenQuality}
         onSendChat={room.sendChatMessage}

@@ -34,6 +34,7 @@ export interface Participant {
   audioEnabled: boolean;
   videoEnabled: boolean;
   screenEnabled: boolean;
+  tag?: string;
   ws: WebSocket;
 }
 

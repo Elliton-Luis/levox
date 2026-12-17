@@ -84,6 +84,7 @@ export function useRoom(roomId: string) {
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [videoEnabled, setVideoEnabled] = useState(false);
   const [screenEnabled, setScreenEnabled] = useState(false);
+  const [myTag, setMyTagState] = useState('');
   const [videoQuality, setVideoQuality] = useState<VideoQualityPreset>('auto');
   const [screenQuality, setScreenQuality] = useState<ScreenQualityPreset>('detail');
 
@@ -657,6 +658,13 @@ export function useRoom(roomId: string) {
           return;
         }
 
+        if (type === 'peer-tag') {
+          const peerId = msg.peerId as string;
+          const tag = typeof msg.tag === 'string' ? msg.tag : '';
+          setPeers((prev) => prev.map((p) => (p.peerId === peerId ? { ...p, tag } : p)));
+          return;
+        }
+
         if (type === 'signal') {
           void handleSignal(
             msg.fromPeerId as string,
@@ -743,8 +751,17 @@ export function useRoom(roomId: string) {
     setChatMessages([]);
     setBoardStrokes([]);
     setJoinRequests([]);
+    setMyTagState('');
     setPhase('lobby');
   }, [closeAllPeers, stopAllLocalMedia]);
+
+  const setMyTag = useCallback(
+    (tag: string) => {
+      setMyTagState(tag);
+      sendWs({ type: 'peer-tag', tag });
+    },
+    [sendWs]
+  );
 
   const sendChatMessage = useCallback(
     (text: string) => {
@@ -826,6 +843,7 @@ export function useRoom(roomId: string) {
     audioEnabled,
     videoEnabled,
     screenEnabled,
+    myTag,
     videoQuality,
     screenQuality,
     setScreenQuality,
@@ -837,6 +855,7 @@ export function useRoom(roomId: string) {
     toggleVideo,
     toggleScreenShare,
     changeVideoQuality,
+    setMyTag,
     sendChatMessage,
     sendBoardStroke,
     undoBoardStroke,

@@ -4,6 +4,7 @@ interface VideoTileProps {
   name: string;
   isLocal?: boolean;
   isOwner?: boolean;
+  tag?: string;
   tabHidden?: boolean;
   audioEnabled: boolean;
   videoEnabled: boolean;
@@ -22,6 +23,7 @@ export function VideoTile({
   name,
   isLocal,
   isOwner,
+  tag,
   tabHidden = false,
   audioEnabled,
   videoEnabled,
@@ -75,6 +77,8 @@ export function VideoTile({
       {/* Audio channels are kept independent of video so voice works even with cam off */}
       {!isLocal && <audio ref={audioRef} autoPlay playsInline />}
       {!isLocal && <audio ref={screenAudioRef} autoPlay playsInline />}
+
+      {tag && <span className="tile-tag">{tag}</span>}
 
       <div className="tile-footer">
         <span className="tile-name">

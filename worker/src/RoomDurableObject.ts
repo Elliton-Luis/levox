@@ -9,6 +9,7 @@ interface ParticipantAttachment {
   audioEnabled: boolean;
   videoEnabled: boolean;
   screenEnabled: boolean;
+  tag?: string;
 }
 
 interface PendingAttachment {
@@ -303,6 +304,7 @@ export class RoomDurableObject extends DurableObject {
       audioEnabled: p.att.audioEnabled,
       videoEnabled: p.att.videoEnabled,
       screenEnabled: p.att.screenEnabled,
+      tag: p.att.tag || '',
     }));
 
     const peerId = randomHex(8);
@@ -345,6 +347,7 @@ export class RoomDurableObject extends DurableObject {
           audioEnabled: att.audioEnabled,
           videoEnabled: att.videoEnabled,
           screenEnabled: att.screenEnabled,
+          tag: att.tag || '',
         },
       },
       peerId
@@ -630,6 +633,14 @@ export class RoomDurableObject extends DurableObject {
         },
         att.peerId
       );
+      return;
+    }
+
+    if (type === 'peer-tag') {
+      const nextTag = typeof msg.tag === 'string' ? msg.tag.trim().slice(0, 24) : '';
+      att.tag = nextTag;
+      ws.serializeAttachment(att);
+      this.broadcast({ type: 'peer-tag', peerId: att.peerId, tag: nextTag }, att.peerId);
       return;
     }
 

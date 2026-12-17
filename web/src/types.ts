@@ -9,7 +9,31 @@ export interface PeerInfo {
   audioEnabled: boolean;
   videoEnabled: boolean;
   screenEnabled: boolean;
+  tag?: string;
 }
+
+export const ROOM_TAGS = [
+  '☕ Café',
+  '🍕 Comendo',
+  '🎧 Só ouvindo',
+  '⏸️ Já volto',
+  '🎮 Jogando',
+  '💻 Codando',
+  '📚 Estudando',
+  '🎵 Música',
+  '💤 Com sono',
+  '🔥 Focado',
+  '😂 Rindo muito',
+  '👀 Observando',
+  '🤔 Pensando',
+  '📞 No celular',
+  '🚿 Banho rápido',
+  '🐾 Com o pet',
+  '🌙 Madrugada',
+  '⚡ Energia mil',
+  '🔇 Sem mic',
+  '✨ De boa',
+] as const;
 
 export interface ChatMessage {
   id: string;
