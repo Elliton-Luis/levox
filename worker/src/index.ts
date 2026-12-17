@@ -111,24 +111,40 @@ export default {
     }
 
     if (request.method === 'POST' && pathname === '/api/rooms') {
-      const body = (await request.json().catch(() => ({}))) as { name?: string };
-      const roomId = randomBase64Url(16);
-      const ownerToken = randomBase64Url(32);
-      const ownerTokenHash = await sha256Hex(ownerToken);
-      const cleanName = (typeof body.name === 'string' ? body.name : '').trim().slice(0, 60) || 'Sala Privada';
+      try {
+        const body = (await request.json().catch(() => ({}))) as { name?: string };
+        const roomId = randomBase64Url(16);
+        const ownerToken = randomBase64Url(32);
+        const ownerTokenHash = await sha256Hex(ownerToken);
+        const cleanName =
+          (typeof body.name === 'string' ? body.name : '').trim().slice(0, 60) || 'Sala Privada';
 
-      const id = env.ROOMS.idFromName(roomId);
-      const stub = env.ROOMS.get(id);
-      await stub.fetch('https://do.internal/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: roomId, name: cleanName, ownerTokenHash }),
-      });
+        const id = env.ROOMS.idFromName(roomId);
+        const stub = env.ROOMS.get(id);
+        const doRes = await stub.fetch('https://do.internal/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: roomId, name: cleanName, ownerTokenHash }),
+        });
 
-      return Response.json(
-        { roomId, name: cleanName, ownerToken },
-        { status: 201, headers: { 'Cache-Control': 'no-store' } }
-      );
+        if (!doRes.ok) {
+          const detail = await doRes.text().catch(() => '');
+          return Response.json(
+            { error: 'DO init failed', status: doRes.status, detail },
+            { status: 500 }
+          );
+        }
+
+        return Response.json(
+          { roomId, name: cleanName, ownerToken },
+          { status: 201, headers: { 'Cache-Control': 'no-store' } }
+        );
+      } catch (err) {
+        return Response.json(
+          { error: err instanceof Error ? err.message : 'Unknown error' },
+          { status: 500 }
+        );
+      }
     }
 
     if (request.method === 'GET' && pathname.startsWith('/api/rooms/')) {
@@ -144,7 +160,7 @@ export default {
         return new Response('Missing roomId query parameter', { status: 400 });
       }
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
-      return stub.fetch(new Request('https://do.internal/ws', request));
+      return stub.fetch(request);
     }
 
     return env.ASSETS.fetch(request);

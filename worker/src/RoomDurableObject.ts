@@ -66,24 +66,30 @@ export class RoomDurableObject extends DurableObject {
 
   private ensureSchema(): void {
     if (this.sqlReady) return;
-    this.ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS room_meta (
+    this.ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS room_meta (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         owner_token_hash TEXT NOT NULL,
         require_approval INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS approved_members (
+      )`
+    );
+    this.ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS approved_members (
         token_hash TEXT PRIMARY KEY,
         member_id TEXT NOT NULL,
         name TEXT NOT NULL,
         approved_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS revoked_members (
+      )`
+    );
+    this.ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS revoked_members (
         member_id TEXT PRIMARY KEY
-      );
-      CREATE TABLE IF NOT EXISTS ephemeral_chat (
+      )`
+    );
+    this.ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS ephemeral_chat (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL,
         peer_id TEXT NOT NULL,
@@ -91,8 +97,8 @@ export class RoomDurableObject extends DurableObject {
         name TEXT NOT NULL,
         text TEXT NOT NULL,
         timestamp INTEGER NOT NULL
-      );
-    `);
+      )`
+    );
     this.sqlReady = true;
   }
 
