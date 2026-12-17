@@ -101,6 +101,7 @@ export function CallRoom({
   const [boardOpen, setBoardOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [funOpen, setFunOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabHidden, setTabHidden] = useState(() => document.hidden);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -490,27 +491,6 @@ export function CallRoom({
         </button>
 
         <button
-          className={`ctrl-btn desktop-only ${boardOpen ? 'active' : ''}`}
-          onClick={() => setBoardOpen((b) => !b)}
-        >
-          Quadro
-        </button>
-
-        <button
-          className={`ctrl-btn desktop-only ${myTag || tagsOpen ? 'active' : ''}`}
-          onClick={() => setTagsOpen((v) => !v)}
-        >
-          {myTag || 'Tags'}
-        </button>
-
-        <button
-          className={`ctrl-btn desktop-only ${funOpen ? 'active' : ''}`}
-          onClick={() => setFunOpen((v) => !v)}
-        >
-          Sorteios
-        </button>
-
-        <button
           className={`ctrl-btn desktop-only ${sidebar === 'chat' ? 'active' : ''}`}
           onClick={() => setSidebar((s) => (s === 'chat' ? 'none' : 'chat'))}
         >
@@ -518,12 +498,58 @@ export function CallRoom({
           {unreadCount > 0 && <span className="unread-dot">{unreadCount}</span>}
         </button>
 
-        <button
-          className={`ctrl-btn desktop-only ${sidebar === 'people' ? 'active' : ''}`}
-          onClick={() => setSidebar((s) => (s === 'people' ? 'none' : 'people'))}
-        >
-          Pessoas
-        </button>
+        <div className="more-wrap desktop-only">
+          <button
+            className={`ctrl-btn ${moreMenuOpen || boardOpen || myTag ? 'active' : ''}`}
+            onClick={() => setMoreMenuOpen((v) => !v)}
+          >
+            Mais
+          </button>
+
+          {moreMenuOpen && (
+            <>
+              <div className="more-backdrop" onClick={() => setMoreMenuOpen(false)} />
+              <div className="more-popover">
+                <button
+                  className={`btn btn-sm ${boardOpen ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    setBoardOpen((b) => !b);
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  {boardOpen ? 'Fechar quadro' : 'Quadro branco'}
+                </button>
+                <button
+                  className={`btn btn-sm ${myTag ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    setTagsOpen(true);
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  {myTag ? `Tag: ${myTag}` : 'Tags de status'}
+                </button>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setFunOpen(true);
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  Roleta, Dados & Moeda
+                </button>
+                <button
+                  className={`btn btn-sm ${sidebar === 'people' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    setSidebar((s) => (s === 'people' ? 'none' : 'people'));
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  Pessoas & Segurança ({totalCount})
+                </button>
+              </div>
+            </>
+          )}
+        </div>
 
         <button className="ctrl-btn desktop-only leave" onClick={onLeave}>
           Sair
