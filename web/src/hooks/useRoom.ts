@@ -18,8 +18,7 @@ import {
 } from '../lib/sound';
 import {
   applySenderLimits,
-  getScreenQualitySpec,
-  getVideoQualitySpec,
+  getStreamQualitySpec,
   optimizeSdpForVoice,
 } from '../lib/webrtc';
 import type {
@@ -30,8 +29,7 @@ import type {
   JoinRequestItem,
   PeerInfo,
   RemoteStreams,
-  ScreenQualityPreset,
-  VideoQualityPreset,
+  StreamQuality,
   WaitingState,
 } from '../types';
 
@@ -93,8 +91,7 @@ export function useRoom(roomId: string) {
   const [videoEnabled, setVideoEnabled] = useState(false);
   const [screenEnabled, setScreenEnabled] = useState(false);
   const [myTag, setMyTagState] = useState('');
-  const [videoQuality, setVideoQuality] = useState<VideoQualityPreset>('auto');
-  const [screenQuality, setScreenQuality] = useState<ScreenQualityPreset>('detail');
+  const [streamQuality, setStreamQuality] = useState<StreamQuality>({ height: 360, fps: 24 });
 
   const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
@@ -112,7 +109,7 @@ export function useRoom(roomId: string) {
   const audioEnabledRef = useRef(false);
   const videoEnabledRef = useRef(false);
   const screenEnabledRef = useRef(false);
-  const videoQualityRef = useRef<VideoQualityPreset>('auto');
+  const streamQualityRef = useRef<StreamQuality>({ height: 360, fps: 24 });
   const participantCountRef = useRef(1);
 
   const sendWs = useCallback((payload: unknown) => {
@@ -167,18 +164,24 @@ export function useRoom(roomId: string) {
   }, []);
 
   const attachLocalTracksToSlot = useCallback(async (slot: PeerSlot) => {
+    const spec = getStreamQualitySpec(streamQualityRef.current);
     if (micTrackRef.current && slot.micSender) {
       await slot.micSender.replaceTrack(micTrackRef.current);
       await applySenderLimits(slot.micSender, 48_000, 'high');
     }
     if (cameraTrackRef.current && slot.cameraSender) {
       await slot.cameraSender.replaceTrack(cameraTrackRef.current);
-      const spec = getVideoQualitySpec(videoQualityRef.current, participantCountRef.current);
-      await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
+      await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium', {
+        maxFramerate: spec.frameRate,
+        targetHeight: spec.height,
+      });
     }
     if (screenVideoTrackRef.current && slot.screenSender) {
       await slot.screenSender.replaceTrack(screenVideoTrackRef.current);
-      await applySenderLimits(slot.screenSender, 900_000, 'medium');
+      await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium', {
+        maxFramerate: spec.frameRate,
+        targetHeight: spec.height,
+      });
     }
     if (screenAudioTrackRef.current && slot.screenAudioSender) {
       await slot.screenAudioSender.replaceTrack(screenAudioTrackRef.current);
@@ -385,7 +388,7 @@ export function useRoom(roomId: string) {
       const next = forceState ?? !videoEnabledRef.current;
       if (next) {
         try {
-          const spec = getVideoQualitySpec(videoQualityRef.current, participantCountRef.current);
+          const spec = getStreamQualitySpec(streamQualityRef.current);
           const stream = await navigator.mediaDevices.getUserMedia({
             video: {
               width: { ideal: spec.width },
@@ -399,7 +402,10 @@ export function useRoom(roomId: string) {
 
           for (const slot of peerSlotsRef.current.values()) {
             await slot.cameraSender?.replaceTrack(track);
-            await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
+            await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium', {
+              maxFramerate: spec.frameRate,
+              targetHeight: spec.height,
+            });
           }
           videoEnabledRef.current = true;
           setVideoEnabled(true);
@@ -455,7 +461,7 @@ export function useRoom(roomId: string) {
       return;
     }
     try {
-      const spec = getScreenQualitySpec(screenQuality);
+      const spec = getStreamQualitySpec(streamQualityRef.current);
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           width: { ideal: spec.width },
@@ -468,7 +474,7 @@ export function useRoom(roomId: string) {
       const vTrack = stream.getVideoTracks()[0];
       const aTrack = stream.getAudioTracks()[0] || null;
       if ('contentHint' in vTrack) {
-        vTrack.contentHint = screenQuality === 'motion' ? 'motion' : 'detail';
+        vTrack.contentHint = spec.frameRate >= 24 ? 'motion' : 'detail';
       }
 
       vTrack.onended = () => {
@@ -481,7 +487,10 @@ export function useRoom(roomId: string) {
 
       for (const slot of peerSlotsRef.current.values()) {
         await slot.screenSender?.replaceTrack(vTrack);
-        await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium');
+        await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium', {
+          maxFramerate: spec.frameRate,
+          targetHeight: spec.height,
+        });
         if (aTrack) {
           await slot.screenAudioSender?.replaceTrack(aTrack);
           await applySenderLimits(slot.screenAudioSender, 64_000, 'medium');
@@ -494,26 +503,43 @@ export function useRoom(roomId: string) {
     } catch {
       // User cancelled screen picker
     }
-  }, [screenQuality, stopScreenShare, syncMediaState]);
+  }, [stopScreenShare, syncMediaState]);
 
-  const changeVideoQuality = useCallback(async (preset: VideoQualityPreset) => {
-    videoQualityRef.current = preset;
-    setVideoQuality(preset);
-    const spec = getVideoQualitySpec(preset, participantCountRef.current);
+  const updateStreamQuality = useCallback(async (next: StreamQuality) => {
+    const clamped: StreamQuality = {
+      height: Math.min(1080, Math.max(24, Math.round(next.height))),
+      fps: Math.min(30, Math.max(1, Math.round(next.fps))),
+    };
+    streamQualityRef.current = clamped;
+    setStreamQuality(clamped);
+    const spec = getStreamQualitySpec(clamped);
 
-    if (cameraTrackRef.current) {
+    for (const track of [cameraTrackRef.current, screenVideoTrackRef.current]) {
+      if (!track) continue;
       try {
-        await cameraTrackRef.current.applyConstraints({
+        await track.applyConstraints({
           width: { ideal: spec.width },
           height: { ideal: spec.height },
           frameRate: { ideal: spec.frameRate, max: spec.frameRate },
         });
       } catch {
-        // Ignore constraint error if device doesn't support dynamic change
+        // Ignore if device rejects dynamic constraints; sender scaleResolutionDownBy still applies
       }
     }
+
     for (const slot of peerSlotsRef.current.values()) {
-      await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium');
+      if (cameraTrackRef.current) {
+        await applySenderLimits(slot.cameraSender, spec.maxBitrateBps, 'medium', {
+          maxFramerate: spec.frameRate,
+          targetHeight: spec.height,
+        });
+      }
+      if (screenVideoTrackRef.current) {
+        await applySenderLimits(slot.screenSender, spec.maxBitrateBps, 'medium', {
+          maxFramerate: spec.frameRate,
+          targetHeight: spec.height,
+        });
+      }
     }
   }, []);
 
@@ -622,9 +648,6 @@ export function useRoom(roomId: string) {
             participantCountRef.current = next.length + 1;
             return next;
           });
-          if (videoQualityRef.current === 'auto') {
-            void changeVideoQuality('auto');
-          }
           return;
         }
 
@@ -760,7 +783,6 @@ export function useRoom(roomId: string) {
       };
     },
     [
-      changeVideoQuality,
       closeAllPeers,
       createPeerSlot,
       handleSignal,
@@ -915,9 +937,7 @@ export function useRoom(roomId: string) {
     videoEnabled,
     screenEnabled,
     myTag,
-    videoQuality,
-    screenQuality,
-    setScreenQuality,
+    streamQuality,
     localCameraStream,
     localScreenStream,
     joinRoom,
@@ -925,7 +945,7 @@ export function useRoom(roomId: string) {
     toggleAudio,
     toggleVideo,
     toggleScreenShare,
-    changeVideoQuality,
+    updateStreamQuality,
     setMyTag,
     sendChatMessage,
     sendBoardStroke,

@@ -1,4 +1,4 @@
-import type { ScreenQualityPreset, VideoQualityPreset } from '../types';
+import type { StreamQuality } from '../types';
 
 export interface QualitySpec {
   width: number;
@@ -7,35 +7,17 @@ export interface QualitySpec {
   maxBitrateBps: number;
 }
 
-export function getVideoQualitySpec(
-  preset: VideoQualityPreset,
-  participantCount: number
-): QualitySpec {
-  if (preset === 'eco') {
-    return { width: 320, height: 180, frameRate: 15, maxBitrateBps: 150_000 };
-  }
-  if (preset === 'balanced') {
-    return { width: 640, height: 360, frameRate: 24, maxBitrateBps: 450_000 };
-  }
-  if (preset === 'hd') {
-    return { width: 1280, height: 720, frameRate: 30, maxBitrateBps: 1_100_000 };
-  }
+export function getStreamQualitySpec(quality: StreamQuality): QualitySpec {
+  const height = Math.min(1080, Math.max(24, Math.round(quality.height)));
+  const frameRate = Math.min(30, Math.max(1, Math.round(quality.fps)));
+  const width = Math.max(42, Math.round((height * 16) / 9));
 
-  // 'auto' adapts to group size to keep CPU/RAM and upload light
-  if (participantCount <= 3) {
-    return { width: 640, height: 360, frameRate: 24, maxBitrateBps: 500_000 };
-  }
-  if (participantCount <= 5) {
-    return { width: 480, height: 270, frameRate: 20, maxBitrateBps: 300_000 };
-  }
-  return { width: 320, height: 180, frameRate: 15, maxBitrateBps: 180_000 };
-}
+  // Scale bitrate proportionally from ultra-potato (~12 kbps at 24p/1fps) up to ~2.5 Mbps at 1080p/30fps
+  const pixelsFactor = (width * height) / (1920 * 1080);
+  const fpsFactor = frameRate / 30;
+  const maxBitrateBps = Math.round(Math.max(12_000, Math.min(2_600_000, 2_500_000 * pixelsFactor * (0.25 + 0.75 * fpsFactor))));
 
-export function getScreenQualitySpec(preset: ScreenQualityPreset): QualitySpec {
-  if (preset === 'motion') {
-    return { width: 1280, height: 720, frameRate: 30, maxBitrateBps: 1_500_000 };
-  }
-  return { width: 1920, height: 1080, frameRate: 12, maxBitrateBps: 900_000 };
+  return { width, height, frameRate, maxBitrateBps };
 }
 
 /**
@@ -67,7 +49,8 @@ export function optimizeSdpForVoice(sdp: string): string {
 export async function applySenderLimits(
   sender: RTCRtpSender | null,
   maxBitrateBps: number,
-  priority: RTCPriorityType = 'medium'
+  priority: RTCPriorityType = 'medium',
+  options?: { maxFramerate?: number; targetHeight?: number }
 ): Promise<void> {
   if (!sender) return;
   try {
@@ -77,8 +60,20 @@ export async function applySenderLimits(
     }
     params.encodings[0].maxBitrate = maxBitrateBps;
     params.encodings[0].networkPriority = priority;
+
     if (sender.track?.kind === 'video') {
       params.degradationPreference = 'maintain-framerate';
+      if (options?.maxFramerate) {
+        params.encodings[0].maxFramerate = options.maxFramerate;
+      }
+      if (options?.targetHeight) {
+        const settings = sender.track.getSettings();
+        const actualHeight = settings.height || 480;
+        const scale = actualHeight > options.targetHeight
+          ? Math.min(16, actualHeight / options.targetHeight)
+          : 1;
+        params.encodings[0].scaleResolutionDownBy = scale;
+      }
     }
     await sender.setParameters(params);
   } catch {

@@ -1,5 +1,9 @@
-export type VideoQualityPreset = 'auto' | 'eco' | 'balanced' | 'hd';
-export type ScreenQualityPreset = 'detail' | 'motion';
+export interface StreamQuality {
+  /** Target height in pixels: 24 to 1080 */
+  height: number;
+  /** Target framerate: 1 to 30 */
+  fps: number;
+}
 
 export interface PeerInfo {
   peerId: string;

@@ -9,8 +9,7 @@ import {
   type JoinRequestItem,
   type PeerInfo,
   type RemoteStreams,
-  type ScreenQualityPreset,
-  type VideoQualityPreset,
+  type StreamQuality,
 } from '../types';
 import { FunModal } from './FunModal';
 import { VideoTile } from './VideoTile';
@@ -35,16 +34,14 @@ interface CallRoomProps {
   videoEnabled: boolean;
   screenEnabled: boolean;
   myTag: string;
-  videoQuality: VideoQualityPreset;
-  screenQuality: ScreenQualityPreset;
+  streamQuality: StreamQuality;
   localCameraStream: MediaStream | null;
   localScreenStream: MediaStream | null;
   onToggleAudio: () => void;
   onToggleVideo: () => void;
   onToggleScreen: () => void;
   onChangeTag: (tag: string) => void;
-  onChangeVideoQuality: (q: VideoQualityPreset) => void;
-  onChangeScreenQuality: (q: ScreenQualityPreset) => void;
+  onChangeStreamQuality: (q: StreamQuality) => void;
   onSendChat: (text: string) => void;
   onAddBoardStroke: (stroke: BoardStroke) => void;
   onUndoBoard: () => void;
@@ -80,16 +77,14 @@ export function CallRoom({
   videoEnabled,
   screenEnabled,
   myTag,
-  videoQuality,
-  screenQuality,
+  streamQuality,
   localCameraStream,
   localScreenStream,
   onToggleAudio,
   onToggleVideo,
   onToggleScreen,
   onChangeTag,
-  onChangeVideoQuality,
-  onChangeScreenQuality,
+  onChangeStreamQuality,
   onSendChat,
   onAddBoardStroke,
   onUndoBoard,
@@ -109,6 +104,7 @@ export function CallRoom({
   const [boardOpen, setBoardOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [funOpen, setFunOpen] = useState(false);
+  const [qualityOpen, setQualityOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pinnedTarget, setPinnedTarget] = useState<{
@@ -215,28 +211,6 @@ export function CallRoom({
         </div>
 
         <div className="header-right header-desktop-only">
-          <select
-            className="select-compact"
-            title="Qualidade do vídeo enviado"
-            value={videoQuality}
-            onChange={(e) => onChangeVideoQuality(e.target.value as VideoQualityPreset)}
-          >
-            <option value="auto">Vídeo: Auto</option>
-            <option value="eco">Vídeo: Eco (180p)</option>
-            <option value="balanced">Vídeo: Padrão (360p)</option>
-            <option value="hd">Vídeo: HD (720p)</option>
-          </select>
-
-          <select
-            className="select-compact"
-            title="Modo de compartilhamento de tela"
-            value={screenQuality}
-            onChange={(e) => onChangeScreenQuality(e.target.value as ScreenQualityPreset)}
-          >
-            <option value="detail">Tela: Nitidez</option>
-            <option value="motion">Tela: Fluidez</option>
-          </select>
-
           <button className="btn btn-secondary btn-sm" onClick={onToggleTheme}>
             {theme === 'dark' ? 'Tema: Escuro' : 'Tema: Claro'}
           </button>
@@ -676,6 +650,15 @@ export function CallRoom({
                   Roleta, Dados & Moeda
                 </button>
                 <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setQualityOpen(true);
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  Qualidade ({streamQuality.height}p · {streamQuality.fps}fps)
+                </button>
+                <button
                   className={`btn btn-sm ${sidebar === 'people' ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => {
                     setSidebar((s) => (s === 'people' ? 'none' : 'people'));
@@ -802,31 +785,15 @@ export function CallRoom({
               </button>
             )}
 
-            <div className="mobile-menu-row">
-              <span className="muted">Qualidade vídeo</span>
-              <select
-                className="select-compact"
-                value={videoQuality}
-                onChange={(e) => onChangeVideoQuality(e.target.value as VideoQualityPreset)}
-              >
-                <option value="auto">Auto</option>
-                <option value="eco">Eco (180p)</option>
-                <option value="balanced">Padrão (360p)</option>
-                <option value="hd">HD (720p)</option>
-              </select>
-            </div>
-
-            <div className="mobile-menu-row">
-              <span className="muted">Modo da tela</span>
-              <select
-                className="select-compact"
-                value={screenQuality}
-                onChange={(e) => onChangeScreenQuality(e.target.value as ScreenQualityPreset)}
-              >
-                <option value="detail">Nitidez</option>
-                <option value="motion">Fluidez</option>
-              </select>
-            </div>
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setQualityOpen(true);
+                setMobileMenuOpen(false);
+              }}
+            >
+              Qualidade ({streamQuality.height}p · {streamQuality.fps}fps)
+            </button>
 
             <button
               className="btn btn-secondary"
@@ -894,6 +861,99 @@ export function CallRoom({
           onSpinWheel={onSpinWheel}
           onClose={() => setFunOpen(false)}
         />
+      )}
+
+      {qualityOpen && (
+        <div className="mobile-menu-backdrop" onClick={() => setQualityOpen(false)}>
+          <div className="mobile-menu-sheet fun-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="mobile-menu-header">
+              <strong>Qualidade da Transmissão</strong>
+              <button className="btn btn-secondary btn-sm" onClick={() => setQualityOpen(false)}>
+                Fechar
+              </button>
+            </div>
+
+            <div className="quality-control">
+              <div className="quality-label">
+                <span>Resolução (Câmera & Tela)</span>
+                <strong>
+                  {Math.max(42, Math.round((streamQuality.height * 16) / 9))}×{streamQuality.height}px
+                  {streamQuality.height <= 48 ? ' (Batata)' : streamQuality.height >= 1080 ? ' (Full HD)' : ''}
+                </strong>
+              </div>
+              <input
+                type="range"
+                className="quality-slider"
+                min={24}
+                max={1080}
+                step={2}
+                value={streamQuality.height}
+                onChange={(e) =>
+                  onChangeStreamQuality({
+                    ...streamQuality,
+                    height: Number(e.target.value),
+                  })
+                }
+              />
+              <div className="quality-bounds">
+                <span>24px</span>
+                <span>1080p</span>
+              </div>
+            </div>
+
+            <div className="quality-control">
+              <div className="quality-label">
+                <span>Taxa de quadros (FPS)</span>
+                <strong>{streamQuality.fps} fps</strong>
+              </div>
+              <input
+                type="range"
+                className="quality-slider"
+                min={1}
+                max={30}
+                step={1}
+                value={streamQuality.fps}
+                onChange={(e) =>
+                  onChangeStreamQuality({
+                    ...streamQuality,
+                    fps: Number(e.target.value),
+                  })
+                }
+              />
+              <div className="quality-bounds">
+                <span>1 fps</span>
+                <span>30 fps</span>
+              </div>
+            </div>
+
+            <div className="dice-row">
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => onChangeStreamQuality({ height: 24, fps: 1 })}
+              >
+                24p · 1fps
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => onChangeStreamQuality({ height: 144, fps: 12 })}
+              >
+                144p · 12fps
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => onChangeStreamQuality({ height: 360, fps: 24 })}
+              >
+                360p · 24fps
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => onChangeStreamQuality({ height: 1080, fps: 30 })}
+              >
+                Full HD · 30fps
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
