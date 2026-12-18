@@ -5,6 +5,7 @@ export { RoomDurableObject };
 interface Env {
   ROOMS: DurableObjectNamespace;
   ASSETS: Fetcher;
+  TURNIX_API_TOKEN?: string;
   METERED_DOMAIN?: string;
   METERED_API_KEY?: string;
   TURN_URL?: string;
@@ -59,7 +60,33 @@ async function sha256Hex(input: string): Promise<string> {
     .join('');
 }
 
-async function getIceServers(env: Env): Promise<IceServerConfig[]> {
+async function getIceServers(env: Env, clientIp?: string | null): Promise<IceServerConfig[]> {
+  const turnixToken = env.TURNIX_API_TOKEN?.trim();
+  if (turnixToken) {
+    try {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${turnixToken}`,
+        'Content-Type': 'application/json',
+      };
+      if (clientIp) {
+        headers['X-TURN-CLIENT-IP'] = clientIp;
+      }
+      const res = await fetch('https://turnix.io/api/v1/credentials/ice', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ ttl: 7200 }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { iceServers?: IceServerConfig[] };
+        if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+          return [...DEFAULT_STUN, ...data.iceServers];
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
   const meteredDomain = env.METERED_DOMAIN?.trim();
   const meteredKey = env.METERED_API_KEY?.trim();
 
@@ -121,7 +148,8 @@ export default {
     }
 
     if (request.method === 'GET' && pathname === '/api/ice-servers') {
-      const iceServers = await getIceServers(env);
+      const clientIp = request.headers.get('CF-Connecting-IP');
+      const iceServers = await getIceServers(env, clientIp);
       return withCors(
         Response.json({ iceServers }, { headers: { 'Cache-Control': 'no-store' } })
       );

@@ -32,6 +32,28 @@ const OPEN_RELAY_FALLBACK: IceServerConfig[] = [
 let cachedMetered: { servers: IceServerConfig[]; expiresAt: number } | null = null;
 
 export async function getIceServers(): Promise<IceServerConfig[]> {
+  const turnixToken = process.env.TURNIX_API_TOKEN?.trim();
+  if (turnixToken) {
+    try {
+      const res = await fetch('https://turnix.io/api/v1/credentials/ice', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${turnixToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ttl: 7200 }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { iceServers?: IceServerConfig[] };
+        if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+          return [...DEFAULT_STUN, ...data.iceServers];
+        }
+      }
+    } catch (err) {
+      console.warn('Turnix TURN fetch failed, falling back:', err);
+    }
+  }
+
   const meteredDomain = process.env.METERED_DOMAIN?.trim();
   const meteredKey = process.env.METERED_API_KEY?.trim();
 
