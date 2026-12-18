@@ -201,6 +201,21 @@ export function CallRoom({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setMoreMenuOpen(false);
+      setMobileMenuOpen(false);
+      setTagsOpen(false);
+      setFunOpen(false);
+      setClockOpen(false);
+      setAudioPrefsOpen(false);
+      setConfirmLeaveOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, []);
+
   // Live clock tick only while running
   useEffect(() => {
     setClockNowMs(Date.now());

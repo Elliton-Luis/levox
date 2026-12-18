@@ -115,6 +115,8 @@ export function useRoom(roomId: string) {
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const manualLeaveRef = useRef(false);
+  const rejectedRef = useRef(false);
   const iceServersRef = useRef<RTCIceServer[]>([{ urls: 'stun:stun.l.google.com:19302' }]);
   const peerSlotsRef = useRef<Map<string, PeerSlot>>(new Map());
   const myPeerIdRef = useRef('');
@@ -271,8 +273,21 @@ export function useRoom(roomId: string) {
 
       pc.onconnectionstatechange = () => {
         setPeerStates((prev) => ({ ...prev, [remotePeerId]: pc.connectionState }));
-        if (pc.connectionState === 'failed') {
-          pc.restartIce();
+        if (pc.connectionState === 'failed' && myPeerIdRef.current < remotePeerId) {
+          void (async () => {
+            try {
+              const offer = await pc.createOffer({ iceRestart: true });
+              if (offer.sdp) offer.sdp = optimizeSdpForVoice(offer.sdp);
+              await pc.setLocalDescription(offer);
+              sendWs({
+                type: 'signal',
+                toPeerId: remotePeerId,
+                data: { kind: 'sdp', sdp: pc.localDescription },
+              });
+            } catch {
+              // Ignore ICE restart failure if peer already closed
+            }
+          })();
         }
       };
 
@@ -585,6 +600,8 @@ export function useRoom(roomId: string) {
   const joinRoom = useCallback(
     async (name: string, startAudio: boolean, startVideo: boolean) => {
       setErrorMsg('');
+      manualLeaveRef.current = false;
+      rejectedRef.current = false;
       setPhase('connecting');
 
       try {
@@ -624,6 +641,7 @@ export function useRoom(roomId: string) {
         const type = msg.type;
 
         if (type === 'error') {
+          rejectedRef.current = true;
           setErrorMsg((msg.message as string) || 'Erro na sala.');
           setPhase('error');
           stopAllLocalMedia();
@@ -637,6 +655,7 @@ export function useRoom(roomId: string) {
         }
 
         if (type === 'join-denied' || type === 'revoked' || type === 'kicked') {
+          rejectedRef.current = true;
           playDeniedSound();
           setErrorMsg((msg.reason as string) || 'Acesso negado.');
           setPhase('denied');
@@ -868,6 +887,11 @@ export function useRoom(roomId: string) {
 
       ws.onclose = () => {
         closeAllPeers();
+        if (!manualLeaveRef.current && !rejectedRef.current) {
+          stopAllLocalMedia();
+          setErrorMsg('Conexão com a sala foi perdida. Tente entrar novamente.');
+          setPhase('error');
+        }
       };
     },
     [
@@ -883,6 +907,7 @@ export function useRoom(roomId: string) {
   );
 
   const leaveRoom = useCallback(() => {
+    manualLeaveRef.current = true;
     playLeaveRoomSound();
     wsRef.current?.close();
     wsRef.current = null;

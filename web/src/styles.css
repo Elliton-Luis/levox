@@ -1441,4 +1441,15 @@ button {
   .tool-label-text {
     display: none;
   }
+
+  .board-toolbar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 520px) {
+  .fun-tabs-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
