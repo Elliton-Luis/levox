@@ -65,7 +65,10 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
   return (
     <div className="center-page">
       <div className="brand">
-        <h1>Orbee</h1>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+          <img src="/orbee-logo.svg" alt="Orbee" width={36} height={36} />
+          <h1>Orbee</h1>
+        </div>
         <p>Chamadas leves, gratuitas e sem limite de tempo para seu grupo.</p>
       </div>
 

@@ -10,6 +10,7 @@ interface ParticipantAttachment {
   videoEnabled: boolean;
   screenEnabled: boolean;
   tag?: string;
+  subtitle?: string;
   speakingColor?: string;
 }
 
@@ -46,9 +47,14 @@ interface RoomMetaRow {
   id: string;
   name: string;
   owner_token_hash: string;
+  pin_hash?: string | null;
+  locked?: number;
   require_approval: number;
   created_at: number;
 }
+
+const MAX_PARTICIPANTS_PER_ROOM = 10;
+const MAX_PENDING_REQUESTS = 5;
 
 interface ChatRow {
   id: string;
@@ -65,6 +71,15 @@ async function sha256Hex(input: string): Promise<string> {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 function randomBase64Url(byteLength: number): string {
@@ -91,10 +106,22 @@ export class RoomDurableObject extends DurableObject {
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         owner_token_hash TEXT NOT NULL,
+        pin_hash TEXT,
+        locked INTEGER NOT NULL DEFAULT 0,
         require_approval INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL
       )`
     );
+    try {
+      this.ctx.storage.sql.exec('ALTER TABLE room_meta ADD COLUMN pin_hash TEXT');
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.ctx.storage.sql.exec('ALTER TABLE room_meta ADD COLUMN locked INTEGER NOT NULL DEFAULT 0');
+    } catch {
+      // Column already exists
+    }
     this.ctx.storage.sql.exec(
       `CREATE TABLE IF NOT EXISTS approved_members (
         token_hash TEXT PRIMARY KEY,
@@ -147,6 +174,10 @@ export class RoomDurableObject extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
       if (att && att.kind === 'participant') {
+        if (ws.readyState !== 1) {
+          this.handleDisconnect(ws);
+          continue;
+        }
         result.push({ ws, att });
       }
     }
@@ -158,6 +189,7 @@ export class RoomDurableObject extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
       if (att && att.kind === 'pending') {
+        if (ws.readyState !== 1) continue;
         result.push({ ws, att });
       }
     }
@@ -380,6 +412,7 @@ export class RoomDurableObject extends DurableObject {
       videoEnabled: p.att.videoEnabled,
       screenEnabled: p.att.screenEnabled,
       tag: p.att.tag || '',
+      subtitle: p.att.subtitle || '',
       speakingColor: p.att.speakingColor || '',
     }));
 
@@ -406,6 +439,7 @@ export class RoomDurableObject extends DurableObject {
         id: meta.id,
         name: meta.name,
         requireApprovalEveryTime: Boolean(meta.require_approval),
+        locked: Boolean(meta.locked),
       },
       peers: existingPeers,
       chatHistory: this.getChatHistory(),
@@ -426,6 +460,7 @@ export class RoomDurableObject extends DurableObject {
           videoEnabled: att.videoEnabled,
           screenEnabled: att.screenEnabled,
           tag: att.tag || '',
+          subtitle: att.subtitle || '',
           speakingColor: att.speakingColor || '',
         },
       },
@@ -526,16 +561,19 @@ export class RoomDurableObject extends DurableObject {
         id?: string;
         name?: string;
         ownerTokenHash?: string;
+        pinHash?: string;
       };
       if (!body.id || !body.ownerTokenHash) {
         return Response.json({ error: 'Invalid init' }, { status: 400 });
       }
       const cleanName = (body.name || '').trim().slice(0, 60) || 'Sala Privada';
+      const cleanPinHash = typeof body.pinHash === 'string' && body.pinHash ? body.pinHash : null;
       this.ctx.storage.sql.exec(
-        'INSERT OR IGNORE INTO room_meta (id, name, owner_token_hash, require_approval, created_at) VALUES (?, ?, ?, 0, ?)',
+        'INSERT OR IGNORE INTO room_meta (id, name, owner_token_hash, pin_hash, locked, require_approval, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)',
         body.id,
         cleanName,
         body.ownerTokenHash,
+        cleanPinHash,
         Date.now()
       );
       return Response.json({ ok: true });
@@ -551,6 +589,8 @@ export class RoomDurableObject extends DurableObject {
         id: meta.id,
         name: meta.name,
         requireApprovalEveryTime: Boolean(meta.require_approval),
+        hasPin: Boolean(meta.pin_hash),
+        locked: Boolean(meta.locked),
         activeCount: this.getParticipants().length,
       });
     }
@@ -581,6 +621,16 @@ export class RoomDurableObject extends DurableObject {
     const type = msg.type;
     if (typeof type !== 'string') return;
 
+    if (type === 'leave') {
+      this.handleDisconnect(ws);
+      try {
+        ws.close(1000, 'leave');
+      } catch {
+        // Ignore already-closed socket
+      }
+      return;
+    }
+
     const meta = this.getRoomMeta();
     const att = ws.deserializeAttachment() as WsAttachment | null;
 
@@ -594,10 +644,22 @@ export class RoomDurableObject extends DurableObject {
         (typeof msg.name === 'string' ? msg.name : 'Convidado').trim().slice(0, 32) || 'Convidado';
       const ownerToken = typeof msg.ownerToken === 'string' ? msg.ownerToken : '';
       const memberToken = typeof msg.memberToken === 'string' ? msg.memberToken : '';
+      const pin = typeof msg.pin === 'string' ? msg.pin.trim() : '';
       const audioEnabled = Boolean(msg.audioEnabled);
       const videoEnabled = Boolean(msg.videoEnabled);
 
-      if (ownerToken.length > 0 && (await sha256Hex(ownerToken)) === meta.owner_token_hash) {
+      if (this.getParticipants().length >= MAX_PARTICIPANTS_PER_ROOM) {
+        this.send(ws, {
+          type: 'join-denied',
+          reason: `Sala cheia (limite máximo de ${MAX_PARTICIPANTS_PER_ROOM} pessoas).`,
+        });
+        return;
+      }
+
+      if (
+        ownerToken.length > 0 &&
+        safeEqualHex(await sha256Hex(ownerToken), meta.owner_token_hash)
+      ) {
         this.admitParticipant(meta, ws, {
           name,
           isOwner: true,
@@ -606,6 +668,26 @@ export class RoomDurableObject extends DurableObject {
           videoEnabled,
         });
         return;
+      }
+
+      if (meta.locked) {
+        this.send(ws, {
+          type: 'join-denied',
+          reason: 'Esta sala está trancada pelo dono no momento.',
+        });
+        return;
+      }
+
+      if (meta.pin_hash) {
+        const pinOk = pin.length > 0 && safeEqualHex(await sha256Hex(pin), meta.pin_hash);
+        if (!pinOk) {
+          this.send(ws, {
+            type: 'error',
+            code: 'PIN_INVALID',
+            message: 'PIN incorreto ou obrigatório para entrar nesta sala.',
+          });
+          return;
+        }
       }
 
       const candidateToken = memberToken.length >= 16 ? memberToken : randomBase64Url(32);
@@ -644,6 +726,14 @@ export class RoomDurableObject extends DurableObject {
           });
           return;
         }
+      }
+
+      if (this.getPending().length >= MAX_PENDING_REQUESTS) {
+        this.send(ws, {
+          type: 'join-denied',
+          reason: 'Fila de espera cheia. Tente novamente em instantes.',
+        });
+        return;
       }
 
       const pendingAtt: PendingAttachment = {
@@ -720,6 +810,17 @@ export class RoomDurableObject extends DurableObject {
       att.tag = nextTag;
       ws.serializeAttachment(att);
       this.broadcast({ type: 'peer-tag', peerId: att.peerId, tag: nextTag }, att.peerId);
+      return;
+    }
+
+    if (type === 'peer-subtitle') {
+      const nextSubtitle = typeof msg.subtitle === 'string' ? msg.subtitle.trim().slice(0, 60) : '';
+      att.subtitle = nextSubtitle;
+      ws.serializeAttachment(att);
+      this.broadcast(
+        { type: 'peer-subtitle', peerId: att.peerId, subtitle: nextSubtitle },
+        att.peerId
+      );
       return;
     }
 
@@ -1034,13 +1135,23 @@ export class RoomDurableObject extends DurableObject {
 
     if (type === 'owner-settings') {
       if (!att.isOwner) return;
-      const reqApproval = Boolean(msg.requireApprovalEveryTime);
+      const reqApproval =
+        typeof msg.requireApprovalEveryTime === 'boolean'
+          ? msg.requireApprovalEveryTime
+          : Boolean(meta.require_approval);
+      const nextLocked =
+        typeof msg.locked === 'boolean' ? msg.locked : Boolean(meta.locked);
       this.ctx.storage.sql.exec(
-        'UPDATE room_meta SET require_approval = ? WHERE id = ?',
+        'UPDATE room_meta SET require_approval = ?, locked = ? WHERE id = ?',
         reqApproval ? 1 : 0,
+        nextLocked ? 1 : 0,
         meta.id
       );
-      this.broadcast({ type: 'room-settings', requireApprovalEveryTime: reqApproval });
+      this.broadcast({
+        type: 'room-settings',
+        requireApprovalEveryTime: reqApproval,
+        locked: nextLocked,
+      });
       return;
     }
 

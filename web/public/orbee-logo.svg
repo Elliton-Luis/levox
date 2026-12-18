@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <mask id="orbee-ring-gap">
+      <rect width="40" height="40" fill="white" />
+      <path
+        d="M 2.8 19.2 A 17.2 4.4 0 0 0 37.2 19.2"
+        transform="rotate(-22 20 19.5)"
+        stroke="black"
+        stroke-width="5.2"
+        stroke-linecap="round"
+      />
+    </mask>
+  </defs>
+  <path
+    d="M 2.8 19.2 A 17.2 4.4 0 0 1 37.2 19.2"
+    transform="rotate(-22 20 19.5)"
+    stroke="#5c7699"
+    stroke-width="2.6"
+    stroke-linecap="round"
+  />
+  <circle cx="20" cy="20.4" r="8.4" fill="#8fa8c8" mask="url(#orbee-ring-gap)" />
+  <path
+    d="M 2.8 19.2 A 17.2 4.4 0 0 0 37.2 19.2"
+    transform="rotate(-22 20 19.5)"
+    stroke="#5c7699"
+    stroke-width="2.6"
+    stroke-linecap="round"
+  />
+</svg>

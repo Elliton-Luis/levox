@@ -457,6 +457,16 @@ export function attachSignaling(server: Server): WebSocketServer {
       const type = msg.type;
       if (typeof type !== 'string') return;
 
+      if (type === 'leave') {
+        cleanupConnection(ws);
+        try {
+          ws.close(1000, 'leave');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+
       if (type === 'join') {
         const roomId = typeof msg.roomId === 'string' ? msg.roomId.trim() : '';
         const name = (typeof msg.name === 'string' ? msg.name : 'Convidado').trim().slice(0, 32) || 'Convidado';

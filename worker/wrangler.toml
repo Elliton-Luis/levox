@@ -1,0 +1,14 @@
+name = "levox"
+main = "src/index.ts"
+compatibility_date = "2026-12-16"
+
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDurableObject"
+
+[vars]
+ALLOWED_ORIGINS = "https://orbee-chat.vercel.app,https://orbee-eqn.pages.dev"

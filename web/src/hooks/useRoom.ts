@@ -925,7 +925,14 @@ export function useRoom(roomId: string) {
   const leaveRoom = useCallback(() => {
     manualLeaveRef.current = true;
     playLeaveRoomSound();
-    wsRef.current?.close();
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(JSON.stringify({ type: 'leave' }));
+      } catch {
+        // Ignore
+      }
+    }
+    wsRef.current?.close(1000, 'leave');
     wsRef.current = null;
     closeAllPeers();
     stopAllLocalMedia();
@@ -1118,8 +1125,29 @@ export function useRoom(roomId: string) {
   );
 
   useEffect(() => {
+    const handlePageExit = () => {
+      manualLeaveRef.current = true;
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        try {
+          wsRef.current.send(JSON.stringify({ type: 'leave' }));
+        } catch {
+          // Ignore
+        }
+      }
+      try {
+        wsRef.current?.close(1000, 'pagehide');
+      } catch {
+        // Ignore
+      }
+      closeAllPeers();
+      stopAllLocalMedia();
+    };
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
     return () => {
-      wsRef.current?.close();
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+      wsRef.current?.close(1000, 'unmount');
       closeAllPeers();
       stopAllLocalMedia();
     };

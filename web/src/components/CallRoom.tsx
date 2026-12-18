@@ -383,6 +383,7 @@ export function CallRoom({
     <div className="call-shell">
       <header className="call-header">
         <div className="header-left">
+          <img src="/orbee-logo.svg" alt="Orbee" width={22} height={22} style={{ flexShrink: 0 }} />
           <span className="room-title">{roomName}</span>
           <span className="badge">{totalCount} na call</span>
           {isOwner && <span className="badge badge-owner">Dono</span>}
