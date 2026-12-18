@@ -24,8 +24,6 @@ const TOOLS: Array<{ id: BoardTool; label: string; icon: string; activeIcon: str
   { id: 'eraser', label: 'Borracha', icon: 'bi-eraser', activeIcon: 'bi-eraser-fill' },
 ];
 
-const STICKMAN_POSES = ['wave', 'cheer', 'run', 'jump', 'shrug'] as const;
-
 function hslToHex(h: number, s = 85, l = 58): string {
   const sNorm = s / 100;
   const lNorm = l / 100;
@@ -175,7 +173,6 @@ function drawStroke(
     const shoulderY = neckY + bh * 0.08;
     const hipY = top + bh * 0.62;
     const footY = top + bh;
-    const pose = stroke.text || 'wave';
 
     // Head
     ctx.beginPath();
@@ -188,58 +185,16 @@ function drawStroke(
     ctx.lineTo(cx, hipY);
     ctx.stroke();
 
-    // Arms & legs by pose
+    // Neutral arms down & relaxed legs
     ctx.beginPath();
-    if (pose === 'cheer') {
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.12, top + bh * 0.14);
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.88, top + bh * 0.14);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.2, footY);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.8, footY);
-    } else if (pose === 'run') {
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.15, shoulderY + bh * 0.14);
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.88, shoulderY - bh * 0.06);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.15, footY - bh * 0.05);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.85, footY);
-    } else if (pose === 'jump') {
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.1, shoulderY - bh * 0.15);
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.9, shoulderY - bh * 0.15);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.18, footY - bh * 0.12);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.82, footY - bh * 0.12);
-    } else if (pose === 'shrug') {
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.18, shoulderY + bh * 0.1);
-      ctx.lineTo(left + bw * 0.1, shoulderY - bh * 0.04);
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.82, shoulderY + bh * 0.1);
-      ctx.lineTo(left + bw * 0.9, shoulderY - bh * 0.04);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.25, footY);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.75, footY);
-    } else {
-      // 'wave'
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.18, shoulderY + bh * 0.18);
-      ctx.moveTo(cx, shoulderY);
-      ctx.lineTo(left + bw * 0.84, shoulderY - bh * 0.02);
-      ctx.lineTo(left + bw * 0.94, top + bh * 0.18);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.24, footY);
-      ctx.moveTo(cx, hipY);
-      ctx.lineTo(left + bw * 0.76, footY);
-    }
+    ctx.moveTo(cx, shoulderY);
+    ctx.lineTo(left + bw * 0.18, hipY + bh * 0.04);
+    ctx.moveTo(cx, shoulderY);
+    ctx.lineTo(left + bw * 0.82, hipY + bh * 0.04);
+    ctx.moveTo(cx, hipY);
+    ctx.lineTo(left + bw * 0.24, footY);
+    ctx.moveTo(cx, hipY);
+    ctx.lineTo(left + bw * 0.76, footY);
     ctx.stroke();
     ctx.restore();
     return;
@@ -558,16 +513,11 @@ export function Whiteboard({
     }
 
     e.currentTarget.setPointerCapture(e.pointerId);
-    const pose =
-      tool === 'stickman'
-        ? STICKMAN_POSES[Math.floor(Math.random() * STICKMAN_POSES.length)]
-        : undefined;
     activeStrokeRef.current = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       tool,
       color,
       width,
-      text: pose,
       points: tool === 'stickman' ? [pt, [Math.min(1, pt[0] + 0.04), Math.min(1, pt[1] + 0.1)]] : [pt],
     };
     redrawAll();
