@@ -17,6 +17,17 @@ export interface PeerInfo {
   speakingColor?: string;
 }
 
+export const WHEEL_COLORS = [
+  '#5b82b8',
+  '#4e9a76',
+  '#c96464',
+  '#c49a45',
+  '#8b6fc4',
+  '#3e98a3',
+  '#cf7a46',
+  '#b86496',
+] as const;
+
 export const SPEAKING_BORDER_COLORS = [
   '#8fa8c8',
   '#8ab89d',

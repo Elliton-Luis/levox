@@ -25,6 +25,7 @@ function renderChatText(text: string): ReactNode {
 import {
   REACTION_EMOJIS,
   ROOM_TAGS,
+  WHEEL_COLORS,
   type BoardStroke,
   type ChatMessage,
   type FloatingReaction,
@@ -425,7 +426,15 @@ export function CallRoom({
                   (funRevealed ? (
                     <>
                       <strong>{lastFunEvent.name}</strong> girou a roleta:{' '}
-                      <strong>{lastFunEvent.winner}</strong>
+                      <span
+                        className="wheel-winner-pill"
+                        style={{
+                          backgroundColor:
+                            WHEEL_COLORS[lastFunEvent.winnerIndex % WHEEL_COLORS.length],
+                        }}
+                      >
+                        {lastFunEvent.winner}
+                      </span>
                     </>
                   ) : (
                     <>

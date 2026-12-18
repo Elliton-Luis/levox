@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { FunEvent, PollItem } from '../types';
+import { WHEEL_COLORS, type FunEvent, type PollItem } from '../types';
 
 interface FunModalProps {
   myPeerId: string;
@@ -17,7 +17,22 @@ interface FunModalProps {
 }
 
 const DICE_SIDES = [4, 6, 8, 10, 12, 20, 100];
-const WHEEL_COLORS = ['#8fa8c8', '#8ab89d', '#d98a8a', '#d8be89', '#a59ac8', '#89b8b4'];
+
+function describeSlicePath(
+  cx: number,
+  cy: number,
+  r: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const rad = (deg: number) => ((deg - 90) * Math.PI) / 180;
+  const x1 = cx + r * Math.cos(rad(startDeg));
+  const y1 = cy + r * Math.sin(rad(startDeg));
+  const x2 = cx + r * Math.cos(rad(endDeg));
+  const y2 = cy + r * Math.sin(rad(endDeg));
+  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+  return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+}
 
 export function FunModal({
   myPeerId,
@@ -78,21 +93,17 @@ export function FunModal({
     }
   }, [lastEvent, revealed]);
 
-  const wheelGradient =
-    parsedWheelOptions.length >= 2
-      ? `conic-gradient(${parsedWheelOptions
-          .map((_, idx) => {
-            const start = (idx * 100) / parsedWheelOptions.length;
-            const end = ((idx + 1) * 100) / parsedWheelOptions.length;
-            const color = WHEEL_COLORS[idx % WHEEL_COLORS.length];
-            return `${color} ${start}% ${end}%`;
-          })
-          .join(', ')})`
-      : 'var(--surface-2)';
+  const displayWheelOptions =
+    lastEvent?.kind === 'wheel' ? lastEvent.options : parsedWheelOptions;
 
   const isSpinning = lastEvent?.kind === 'wheel' && !revealed;
   const isRollingDice = lastEvent?.kind === 'dice' && !revealed;
   const isFlippingCoin = lastEvent?.kind === 'coin' && !revealed;
+
+  const winnerColor =
+    lastEvent?.kind === 'wheel'
+      ? WHEEL_COLORS[lastEvent.winnerIndex % WHEEL_COLORS.length]
+      : undefined;
 
   return (
     <div className="mobile-menu-backdrop" onClick={onClose}>
@@ -302,11 +313,48 @@ export function FunModal({
               <div className="wheel-pointer" />
               <div
                 className="wheel-disc"
-                style={{
-                  background: wheelGradient,
-                  transform: `rotate(${wheelRotation}deg)`,
-                }}
-              />
+                style={{ transform: `rotate(${wheelRotation}deg)` }}
+              >
+                <svg viewBox="0 0 260 260" width="100%" height="100%">
+                  {displayWheelOptions.length >= 2 ? (
+                    displayWheelOptions.map((opt, idx) => {
+                      const n = displayWheelOptions.length;
+                      const sliceDeg = 360 / n;
+                      const startDeg = idx * sliceDeg;
+                      const endDeg = startDeg + sliceDeg;
+                      const midDeg = startDeg + sliceDeg / 2;
+                      const sliceColor = WHEEL_COLORS[idx % WHEEL_COLORS.length];
+                      const label = opt.length > 13 ? `${opt.slice(0, 12)}…` : opt;
+                      const textAngle = midDeg - 90;
+                      return (
+                        <g key={`${idx}-${opt}`}>
+                          <path
+                            d={describeSlicePath(130, 130, 128, startDeg, endDeg)}
+                            fill={sliceColor}
+                            stroke="rgba(255,255,255,0.22)"
+                            strokeWidth="1.2"
+                          />
+                          <text
+                            x="130"
+                            y="130"
+                            fill="#ffffff"
+                            fontSize={n > 8 ? '9.5' : '11.5'}
+                            fontWeight="600"
+                            textAnchor="end"
+                            dominantBaseline="middle"
+                            transform={`rotate(${textAngle} 130 130) translate(116 0)`}
+                          >
+                            {label}
+                          </text>
+                        </g>
+                      );
+                    })
+                  ) : (
+                    <circle cx="130" cy="130" r="126" fill="var(--surface-2)" />
+                  )}
+                  <circle cx="130" cy="130" r="14" fill="var(--surface)" stroke="var(--border)" strokeWidth="2" />
+                </svg>
+              </div>
             </div>
 
             {lastEvent?.kind === 'wheel' && (
@@ -315,7 +363,13 @@ export function FunModal({
                   <span className="muted">Girando a roleta...</span>
                 ) : (
                   <>
-                    Resultado: <strong>{lastEvent.winner}</strong>{' '}
+                    Resultado:{' '}
+                    <span
+                      className="wheel-winner-pill"
+                      style={{ backgroundColor: winnerColor }}
+                    >
+                      {lastEvent.winner}
+                    </span>{' '}
                     <span className="muted">(por {lastEvent.name})</span>
                   </>
                 )}
