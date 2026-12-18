@@ -156,6 +156,7 @@ function RoomView({
         isOwner={room.isOwner}
         requireApprovalEveryTime={room.requireApprovalEveryTime}
         peers={room.peers}
+        peerStates={room.peerStates}
         remoteStreams={room.remoteStreams}
         chatMessages={room.chatMessages}
         boardStrokes={room.boardStrokes}

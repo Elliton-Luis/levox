@@ -29,6 +29,7 @@ interface CallRoomProps {
   isOwner: boolean;
   requireApprovalEveryTime: boolean;
   peers: PeerInfo[];
+  peerStates: Record<string, RTCPeerConnectionState>;
   remoteStreams: Record<string, RemoteStreams>;
   chatMessages: ChatMessage[];
   boardStrokes: BoardStroke[];
@@ -84,6 +85,7 @@ export function CallRoom({
   isOwner,
   requireApprovalEveryTime,
   peers,
+  peerStates,
   remoteStreams,
   chatMessages,
   boardStrokes,
@@ -300,6 +302,7 @@ export function CallRoom({
   };
 
   const totalCount = peers.length + 1;
+  const hasFailedP2P = peers.some((p) => peerStates[p.peerId] === 'failed');
 
   return (
     <div className="call-shell">
@@ -338,6 +341,15 @@ export function CallRoom({
         )}
 
         <main className="stage">
+          {hasFailedP2P && (
+            <div className="fun-banner" style={{ borderColor: 'var(--danger-soft-border)' }}>
+              <span>
+                Conexão P2P bloqueada pelo roteador/4G. Configure o servidor TURN gratuito
+                (Metered.ca) no Worker para conectar em qualquer rede.
+              </span>
+            </div>
+          )}
+
           {clock.running && pinClockCorner && (
             <div className="clock-corner-pill">
               <span>{clock.mode === 'timer' ? 'Timer' : 'Cronômetro'}</span>

@@ -22,6 +22,7 @@ interface IceServerConfig {
 const DEFAULT_STUN: IceServerConfig[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
 const OPEN_RELAY_FALLBACK: IceServerConfig[] = [
@@ -87,10 +88,6 @@ async function getIceServers(env: Env): Promise<IceServerConfig[]> {
         credential: env.TURN_CREDENTIAL?.trim() || undefined,
       },
     ];
-  }
-
-  if (env.ENABLE_OPEN_RELAY !== 'false') {
-    return [...DEFAULT_STUN, ...OPEN_RELAY_FALLBACK];
   }
 
   return DEFAULT_STUN;

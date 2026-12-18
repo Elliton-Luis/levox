@@ -83,6 +83,7 @@ export function useRoom(roomId: string) {
   const [myPeerId, setMyPeerId] = useState('');
   const [isOwner, setIsOwner] = useState(false);
   const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [peerStates, setPeerStates] = useState<Record<string, RTCPeerConnectionState>>({});
   const [remoteStreams, setRemoteStreams] = useState<Record<string, RemoteStreams>>({});
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [boardStrokes, setBoardStrokes] = useState<BoardStroke[]>([]);
@@ -176,6 +177,7 @@ export function useRoom(roomId: string) {
       slot.pc.close();
     }
     peerSlotsRef.current.clear();
+    setPeerStates({});
     setRemoteStreams({});
   }, []);
 
@@ -266,6 +268,7 @@ export function useRoom(roomId: string) {
       };
 
       pc.onconnectionstatechange = () => {
+        setPeerStates((prev) => ({ ...prev, [remotePeerId]: pc.connectionState }));
         if (pc.connectionState === 'failed') {
           pc.restartIce();
         }
@@ -706,6 +709,11 @@ export function useRoom(roomId: string) {
             delete copy[leftId];
             return copy;
           });
+          setPeerStates((prev) => {
+            const copy = { ...prev };
+            delete copy[leftId];
+            return copy;
+          });
           return;
         }
 
@@ -1024,6 +1032,7 @@ export function useRoom(roomId: string) {
     myPeerId,
     isOwner,
     peers,
+    peerStates,
     remoteStreams,
     chatMessages,
     boardStrokes,
