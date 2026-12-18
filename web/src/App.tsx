@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CallRoom } from './components/CallRoom';
+import { usePwaInstall } from './hooks/usePwaInstall';
 import { saveOwnerToken, useRoom } from './hooks/useRoom';
 import { apiUrl } from './lib/config';
 
@@ -26,6 +27,8 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [showAd, setShowAd] = useState<boolean>(() => localStorage.getItem('showAd') !== 'false');
+  const [iosTipOpen, setIosTipOpen] = useState(false);
+  const { canInstall, isIos, triggerInstall } = usePwaInstall();
 
   const dismissAd = () => {
     setShowAd(false);
@@ -167,6 +170,23 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
       </p>
 
       <footer className="landing-footer">
+        {(canInstall || isIos) && (
+          <button
+            type="button"
+            className="landing-footer-link"
+            style={{ cursor: 'pointer' }}
+            onClick={() => {
+              if (canInstall) {
+                void triggerInstall();
+              } else {
+                setIosTipOpen((v) => !v);
+              }
+            }}
+          >
+            <i className="bi bi-download" />
+            <span>Instalar app (PWA)</span>
+          </button>
+        )}
         <a
           href="https://github.com/Elliton-Luis"
           target="_blank"
@@ -186,6 +206,13 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
           <span>Aethel Root · Outros apps</span>
         </a>
       </footer>
+
+      {iosTipOpen && isIos && (
+        <p className="muted" style={{ fontSize: '0.8rem', textAlign: 'center', maxWidth: 420 }}>
+          No iPhone/iPad: toque no botão <strong>Compartilhar</strong> do Safari e escolha{' '}
+          <strong>Adicionar à Tela de Início</strong>.
+        </p>
+      )}
     </div>
   );
 }

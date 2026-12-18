@@ -24,6 +24,7 @@
     }
   ],
   "vars": {
-    "ENABLE_OPEN_RELAY": "true"
+    "ENABLE_OPEN_RELAY": "true",
+    "ALLOWED_ORIGINS": "https://orbee-chat.vercel.app,https://orbee-eqn.pages.dev"
   }
 }
