@@ -14,6 +14,34 @@ export interface PeerInfo {
   videoEnabled: boolean;
   screenEnabled: boolean;
   tag?: string;
+  speakingColor?: string;
+}
+
+export const SPEAKING_BORDER_COLORS = [
+  '#8fa8c8',
+  '#8ab89d',
+  '#d98a8a',
+  '#d8be89',
+  '#a855f7',
+  '#3b82f6',
+] as const;
+
+export interface PollItem {
+  id: string;
+  creatorPeerId: string;
+  creatorName: string;
+  question: string;
+  options: string[];
+  votes: Record<string, number>;
+  createdAt: number;
+}
+
+export interface SharedClock {
+  mode: 'stopwatch' | 'timer';
+  running: boolean;
+  accumulatedMs: number;
+  startedAt: number | null;
+  durationMs: number;
 }
 
 export const ROOM_TAGS = [

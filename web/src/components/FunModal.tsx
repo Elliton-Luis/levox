@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { FunEvent } from '../types';
+import type { FunEvent, PollItem } from '../types';
 
 interface FunModalProps {
+  myPeerId: string;
+  isOwner: boolean;
+  polls: PollItem[];
   lastEvent: FunEvent | null;
+  onCreatePoll: (question: string, options: string[]) => void;
+  onVotePoll: (pollId: string, optionIndex: number) => void;
+  onClosePoll: (pollId: string) => void;
   onFlipCoin: () => void;
   onRollDice: (sides: number) => void;
   onSpinWheel: (options: string[]) => void;
@@ -13,29 +19,43 @@ const DICE_SIDES = [4, 6, 8, 10, 12, 20, 100];
 const WHEEL_COLORS = ['#8fa8c8', '#8ab89d', '#d98a8a', '#d8be89', '#a59ac8', '#89b8b4'];
 
 export function FunModal({
+  myPeerId,
+  isOwner,
+  polls,
   lastEvent,
+  onCreatePoll,
+  onVotePoll,
+  onClosePoll,
   onFlipCoin,
   onRollDice,
   onSpinWheel,
   onClose,
 }: FunModalProps) {
-  const [tab, setTab] = useState<'coin' | 'dice' | 'wheel'>('wheel');
+  const [tab, setTab] = useState<'polls' | 'wheel' | 'dice' | 'coin'>('polls');
   const [sides, setSides] = useState(6);
   const [wheelInput, setWheelInput] = useState('Pizza\nHambúrguer\nSushi\nTacos');
   const [wheelRotation, setWheelRotation] = useState(0);
 
-  const parsedOptions = wheelInput
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptionsInput, setPollOptionsInput] = useState('Sim\nNão');
+
+  const parsedWheelOptions = wheelInput
     .split(/[\n,]+/)
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 12);
+
+  const parsedPollOptions = pollOptionsInput
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 10);
 
   useEffect(() => {
     if (lastEvent?.kind === 'wheel' && lastEvent.options.length >= 2) {
       const n = lastEvent.options.length;
       const sliceAngle = 360 / n;
       const targetCenter = lastEvent.winnerIndex * sliceAngle + sliceAngle / 2;
-      // Rotate clockwise multiple turns so the top pointer (0deg) lands on winnerIndex
       setWheelRotation((prev) => {
         const base = Math.ceil(prev / 360) * 360 + 1080;
         return base + (360 - targetCenter);
@@ -44,11 +64,11 @@ export function FunModal({
   }, [lastEvent]);
 
   const wheelGradient =
-    parsedOptions.length >= 2
-      ? `conic-gradient(${parsedOptions
+    parsedWheelOptions.length >= 2
+      ? `conic-gradient(${parsedWheelOptions
           .map((_, idx) => {
-            const start = (idx * 100) / parsedOptions.length;
-            const end = ((idx + 1) * 100) / parsedOptions.length;
+            const start = (idx * 100) / parsedWheelOptions.length;
+            const end = ((idx + 1) * 100) / parsedWheelOptions.length;
             const color = WHEEL_COLORS[idx % WHEEL_COLORS.length];
             return `${color} ${start}% ${end}%`;
           })
@@ -59,13 +79,19 @@ export function FunModal({
     <div className="mobile-menu-backdrop" onClick={onClose}>
       <div className="mobile-menu-sheet fun-modal" onClick={(e) => e.stopPropagation()}>
         <div className="mobile-menu-header">
-          <strong>Sorteios da Sala</strong>
+          <strong>Enquetes & Sorteios</strong>
           <button className="btn btn-secondary btn-sm" onClick={onClose}>
             Fechar
           </button>
         </div>
 
-        <div className="fun-tabs">
+        <div className="fun-tabs-4">
+          <button
+            className={`btn btn-sm ${tab === 'polls' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setTab('polls')}
+          >
+            Enquetes ({polls.length}/3)
+          </button>
           <button
             className={`btn btn-sm ${tab === 'wheel' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setTab('wheel')}
@@ -85,6 +111,106 @@ export function FunModal({
             Moeda
           </button>
         </div>
+
+        {tab === 'polls' && (
+          <div className="fun-panel">
+            {polls.length > 0 && (
+              <div className="polls-list">
+                {polls.map((poll) => {
+                  const totalVotes = Object.keys(poll.votes).length;
+                  const myVote = poll.votes[myPeerId];
+                  const canClose = isOwner || poll.creatorPeerId === myPeerId;
+
+                  return (
+                    <div className="poll-card" key={poll.id}>
+                      <div className="poll-header">
+                        <div>
+                          <strong>{poll.question}</strong>
+                          <div className="muted" style={{ fontSize: '0.74rem' }}>
+                            por {poll.creatorName} · {totalVotes} voto{totalVotes === 1 ? '' : 's'}
+                          </div>
+                        </div>
+                        {canClose && (
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => onClosePoll(poll.id)}
+                          >
+                            Encerrar
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="poll-options">
+                        {poll.options.map((opt, idx) => {
+                          const count = Object.values(poll.votes).filter((v) => v === idx).length;
+                          const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+                          const selected = myVote === idx;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              className={`poll-option ${selected ? 'selected' : ''}`}
+                              onClick={() => onVotePoll(poll.id, idx)}
+                            >
+                              <div
+                                className="poll-bar"
+                                style={{ width: `${pct}%` }}
+                                aria-hidden="true"
+                              />
+                              <span className="poll-opt-text">{opt}</span>
+                              <span className="poll-opt-count">
+                                {count} ({pct}%)
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {polls.length >= 3 ? (
+              <p className="muted" style={{ textAlign: 'center' }}>
+                Limite de 3 enquetes ativas atingido. Encerre uma para criar outra.
+              </p>
+            ) : (
+              <form
+                className="poll-create-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!pollQuestion.trim() || parsedPollOptions.length < 2) return;
+                  onCreatePoll(pollQuestion.trim(), parsedPollOptions);
+                  setPollQuestion('');
+                  setPollOptionsInput('Sim\nNão');
+                }}
+              >
+                <input
+                  className="input"
+                  placeholder="Pergunta da enquete..."
+                  value={pollQuestion}
+                  onChange={(e) => setPollQuestion(e.target.value)}
+                  maxLength={120}
+                />
+                <textarea
+                  className="input"
+                  rows={3}
+                  placeholder="Opções (uma por linha, até 10)..."
+                  value={pollOptionsInput}
+                  onChange={(e) => setPollOptionsInput(e.target.value)}
+                />
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={!pollQuestion.trim() || parsedPollOptions.length < 2}
+                >
+                  Criar enquete ({parsedPollOptions.length}/10 opções)
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         {tab === 'coin' && (
           <div className="fun-panel">
@@ -166,12 +292,12 @@ export function FunModal({
 
             <button
               className="btn btn-primary"
-              disabled={parsedOptions.length < 2}
-              onClick={() => onSpinWheel(parsedOptions)}
+              disabled={parsedWheelOptions.length < 2}
+              onClick={() => onSpinWheel(parsedWheelOptions)}
             >
-              {parsedOptions.length < 2
+              {parsedWheelOptions.length < 2
                 ? 'Adicione pelo menos 2 opções'
-                : `Girar roleta (${parsedOptions.length} opções)`}
+                : `Girar roleta (${parsedWheelOptions.length} opções)`}
             </button>
           </div>
         )}

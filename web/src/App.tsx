@@ -159,6 +159,8 @@ function RoomView({
         remoteStreams={room.remoteStreams}
         chatMessages={room.chatMessages}
         boardStrokes={room.boardStrokes}
+        polls={room.polls}
+        clock={room.clock}
         lastFunEvent={room.lastFunEvent}
         reactions={room.reactions}
         joinRequests={room.joinRequests}
@@ -166,18 +168,25 @@ function RoomView({
         videoEnabled={room.videoEnabled}
         screenEnabled={room.screenEnabled}
         myTag={room.myTag}
+        mySpeakingColor={room.mySpeakingColor}
         streamQuality={room.streamQuality}
+        localAudioStream={room.localAudioStream}
         localCameraStream={room.localCameraStream}
         localScreenStream={room.localScreenStream}
-        onToggleAudio={() => void room.toggleAudio()}
+        onToggleAudio={(force, silent) => void room.toggleAudio(force, silent)}
         onToggleVideo={() => void room.toggleVideo()}
         onToggleScreen={() => void room.toggleScreenShare()}
         onChangeTag={room.setMyTag}
+        onChangeSpeakingColor={room.setMySpeakingColor}
         onChangeStreamQuality={(q) => void room.updateStreamQuality(q)}
         onSendChat={room.sendChatMessage}
         onAddBoardStroke={room.sendBoardStroke}
         onUndoBoard={room.undoBoardStroke}
         onClearBoard={room.clearBoard}
+        onCreatePoll={room.createPoll}
+        onVotePoll={room.votePoll}
+        onClosePoll={room.closePoll}
+        onControlClock={room.controlClock}
         onFlipCoin={room.flipCoin}
         onRollDice={room.rollDice}
         onSpinWheel={room.spinWheel}

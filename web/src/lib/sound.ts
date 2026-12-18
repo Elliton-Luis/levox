@@ -163,3 +163,11 @@ export function playWheelSound(): void {
 export function playReactionSound(): void {
   playTones([{ freq: 740, delay: 0, duration: 0.07, gain: 0.045 }]);
 }
+
+export function playTimerDoneSound(): void {
+  playTones([
+    { freq: 587.33, delay: 0, duration: 0.18, gain: 0.12 },
+    { freq: 783.99, delay: 0.16, duration: 0.18, gain: 0.12 },
+    { freq: 587.33, delay: 0.34, duration: 0.28, gain: 0.12 },
+  ]);
+}

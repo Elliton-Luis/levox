@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { playTimerDoneSound } from '../lib/sound';
 import {
   REACTION_EMOJIS,
   ROOM_TAGS,
@@ -8,9 +9,13 @@ import {
   type FunEvent,
   type JoinRequestItem,
   type PeerInfo,
+  type PollItem,
   type RemoteStreams,
+  type SharedClock,
   type StreamQuality,
 } from '../types';
+import { AudioPrefsModal } from './AudioPrefsModal';
+import { ClockModal, computeClockDisplayMs, formatClockMs } from './ClockModal';
 import { FunModal } from './FunModal';
 import { VideoTile } from './VideoTile';
 import { Whiteboard } from './Whiteboard';
@@ -27,6 +32,8 @@ interface CallRoomProps {
   remoteStreams: Record<string, RemoteStreams>;
   chatMessages: ChatMessage[];
   boardStrokes: BoardStroke[];
+  polls: PollItem[];
+  clock: SharedClock;
   lastFunEvent: FunEvent | null;
   reactions: FloatingReaction[];
   joinRequests: JoinRequestItem[];
@@ -34,18 +41,28 @@ interface CallRoomProps {
   videoEnabled: boolean;
   screenEnabled: boolean;
   myTag: string;
+  mySpeakingColor: string;
   streamQuality: StreamQuality;
+  localAudioStream: MediaStream | null;
   localCameraStream: MediaStream | null;
   localScreenStream: MediaStream | null;
-  onToggleAudio: () => void;
+  onToggleAudio: (forceState?: boolean, silent?: boolean) => void;
   onToggleVideo: () => void;
   onToggleScreen: () => void;
   onChangeTag: (tag: string) => void;
+  onChangeSpeakingColor: (color: string) => void;
   onChangeStreamQuality: (q: StreamQuality) => void;
   onSendChat: (text: string) => void;
   onAddBoardStroke: (stroke: BoardStroke) => void;
   onUndoBoard: () => void;
   onClearBoard: () => void;
+  onCreatePoll: (question: string, options: string[]) => void;
+  onVotePoll: (pollId: string, optionIndex: number) => void;
+  onClosePoll: (pollId: string) => void;
+  onControlClock: (
+    action: 'start' | 'pause' | 'reset' | 'set-mode' | 'set-timer',
+    extra?: { mode?: 'stopwatch' | 'timer'; durationMs?: number }
+  ) => void;
   onFlipCoin: () => void;
   onRollDice: (sides: number) => void;
   onSpinWheel: (options: string[]) => void;
@@ -70,6 +87,8 @@ export function CallRoom({
   remoteStreams,
   chatMessages,
   boardStrokes,
+  polls,
+  clock,
   lastFunEvent,
   reactions,
   joinRequests,
@@ -77,18 +96,25 @@ export function CallRoom({
   videoEnabled,
   screenEnabled,
   myTag,
+  mySpeakingColor,
   streamQuality,
+  localAudioStream,
   localCameraStream,
   localScreenStream,
   onToggleAudio,
   onToggleVideo,
   onToggleScreen,
   onChangeTag,
+  onChangeSpeakingColor,
   onChangeStreamQuality,
   onSendChat,
   onAddBoardStroke,
   onUndoBoard,
   onClearBoard,
+  onCreatePoll,
+  onVotePoll,
+  onClosePoll,
+  onControlClock,
   onFlipCoin,
   onRollDice,
   onSpinWheel,
@@ -104,9 +130,26 @@ export function CallRoom({
   const [boardOpen, setBoardOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [funOpen, setFunOpen] = useState(false);
-  const [qualityOpen, setQualityOpen] = useState(false);
+  const [clockOpen, setClockOpen] = useState(false);
+  const [audioPrefsOpen, setAudioPrefsOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [pinClockCorner, setPinClockCorner] = useState(true);
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
+  const timerDoneRef = useRef(false);
+
+  const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>({});
+  const [screenVolume, setScreenVolume] = useState(1);
+
+  const [shortcutM, setShortcutM] = useState(
+    () => localStorage.getItem('orbee_shortcut_m') === '1'
+  );
+  const [pushToTalk, setPushToTalk] = useState(
+    () => localStorage.getItem('orbee_ptt') === '1'
+  );
+  const pttActiveRef = useRef(false);
+
   const [pinnedTarget, setPinnedTarget] = useState<{
     kind: 'camera' | 'screen';
     peerId: string;
@@ -116,17 +159,76 @@ export function CallRoom({
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
 
+  const screenVideoRef = useRef<HTMLVideoElement>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const prevChatLenRef = useRef(chatMessages.length);
+
   useEffect(() => {
     const onVisibility = () => setTabHidden(document.hidden);
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  const screenVideoRef = useRef<HTMLVideoElement>(null);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-  const prevChatLenRef = useRef(chatMessages.length);
+  // Live clock tick only while running
+  useEffect(() => {
+    setClockNowMs(Date.now());
+    if (!clock.running) {
+      timerDoneRef.current = false;
+      return;
+    }
+    const id = window.setInterval(() => setClockNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [clock.running, clock.startedAt, clock.accumulatedMs, clock.durationMs, clock.mode]);
 
-  // Determine active screen share (remote or local)
+  const clockDisplayMs = computeClockDisplayMs(clock, clockNowMs);
+
+  useEffect(() => {
+    if (clock.mode === 'timer' && clock.running && clockDisplayMs <= 0 && !timerDoneRef.current) {
+      timerDoneRef.current = true;
+      playTimerDoneSound();
+      onControlClock('pause');
+    }
+  }, [clock.mode, clock.running, clockDisplayMs, onControlClock]);
+
+  // Optional keyboard shortcuts: M to mute, Space for Push-to-Talk
+  useEffect(() => {
+    if (!shortcutM && !pushToTalk) return;
+
+    const isTypingTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      if (shortcutM && !e.repeat && (e.key === 'm' || e.key === 'M')) {
+        e.preventDefault();
+        onToggleAudio();
+      }
+      if (pushToTalk && e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        pttActiveRef.current = true;
+        onToggleAudio(true, true);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (pushToTalk && e.code === 'Space' && pttActiveRef.current) {
+        e.preventDefault();
+        pttActiveRef.current = false;
+        onToggleAudio(false, true);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [shortcutM, pushToTalk, onToggleAudio]);
+
   const remoteSharer = peers.find(
     (p) => p.screenEnabled && remoteStreams[p.peerId]?.screenStream
   );
@@ -147,7 +249,6 @@ export function CallRoom({
       ? 'Você está compartilhando sua tela'
       : '';
 
-  // Clear pin if the pinned peer left or stopped sharing screen
   const validPin = (() => {
     if (!pinnedTarget) return null;
     if (pinnedTarget.kind === 'screen') {
@@ -164,8 +265,7 @@ export function CallRoom({
       ? peers.find((p) => p.peerId === validPin.peerId) ?? null
       : null;
 
-  const showStageMode =
-    !boardOpen && (Boolean(validPin) || Boolean(activeScreenStream));
+  const showStageMode = !boardOpen && (Boolean(validPin) || Boolean(activeScreenStream));
 
   useEffect(() => {
     if (remoteSharer && activeScreenStream) {
@@ -238,6 +338,21 @@ export function CallRoom({
         )}
 
         <main className="stage">
+          {clock.running && pinClockCorner && (
+            <div className="clock-corner-pill">
+              <span>{clock.mode === 'timer' ? 'Timer' : 'Cronômetro'}</span>
+              <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {formatClockMs(clockDisplayMs)}
+              </strong>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => onControlClock('pause')}
+              >
+                Pausar
+              </button>
+            </div>
+          )}
+
           {lastFunEvent && (
             <div className="fun-banner">
               <span>
@@ -313,9 +428,11 @@ export function CallRoom({
                   isLocal
                   isOwner={isOwner}
                   tag={myTag}
+                  speakingColor={mySpeakingColor}
                   audioEnabled={audioEnabled}
                   videoEnabled={videoEnabled}
                   videoStream={localCameraStream}
+                  localAudioStream={localAudioStream}
                 />
                 {peers.map((peer) => (
                   <VideoTile
@@ -323,12 +440,15 @@ export function CallRoom({
                     name={peer.name}
                     isOwner={peer.isOwner}
                     tag={peer.tag}
+                    speakingColor={peer.speakingColor}
                     tabHidden={tabHidden}
                     audioEnabled={peer.audioEnabled}
                     videoEnabled={peer.videoEnabled}
                     videoStream={remoteStreams[peer.peerId]?.cameraStream ?? null}
                     audioStream={remoteStreams[peer.peerId]?.audioStream ?? null}
                     screenAudioStream={remoteStreams[peer.peerId]?.screenAudioStream ?? null}
+                    audioVolume={peerVolumes[peer.peerId] ?? 1}
+                    screenAudioVolume={screenVolume}
                   />
                 ))}
               </div>
@@ -345,9 +465,11 @@ export function CallRoom({
                       isPinned
                       onTogglePin={() => setPinnedTarget(null)}
                       tag={myTag}
+                      speakingColor={mySpeakingColor}
                       audioEnabled={audioEnabled}
                       videoEnabled={videoEnabled}
                       videoStream={localCameraStream}
+                      localAudioStream={localAudioStream}
                     />
                   ) : pinnedCameraPeer ? (
                     <VideoTile
@@ -356,6 +478,7 @@ export function CallRoom({
                       isPinned
                       onTogglePin={() => setPinnedTarget(null)}
                       tag={pinnedCameraPeer.tag}
+                      speakingColor={pinnedCameraPeer.speakingColor}
                       tabHidden={tabHidden}
                       audioEnabled={pinnedCameraPeer.audioEnabled}
                       videoEnabled={pinnedCameraPeer.videoEnabled}
@@ -364,6 +487,8 @@ export function CallRoom({
                       screenAudioStream={
                         remoteStreams[pinnedCameraPeer.peerId]?.screenAudioStream ?? null
                       }
+                      audioVolume={peerVolumes[pinnedCameraPeer.peerId] ?? 1}
+                      screenAudioVolume={screenVolume}
                     />
                   ) : null}
                 </div>
@@ -371,6 +496,18 @@ export function CallRoom({
                 <div className="screen-main">
                   <video ref={screenVideoRef} autoPlay playsInline muted />
                   <span className="screen-label">{activeScreenOwner}</span>
+                  {remoteSharer && (
+                    <div className="screen-vol-pill">
+                      <span>Som: {Math.round(screenVolume * 100)}%</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round(screenVolume * 100)}
+                        onChange={(e) => setScreenVolume(Number(e.target.value) / 100)}
+                      />
+                    </div>
+                  )}
                   {activeScreenSharerId && (
                     <button
                       type="button"
@@ -398,9 +535,11 @@ export function CallRoom({
                     isPinned={false}
                     onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: 'local' })}
                     tag={myTag}
+                    speakingColor={mySpeakingColor}
                     audioEnabled={audioEnabled}
                     videoEnabled={videoEnabled}
                     videoStream={localCameraStream}
+                    localAudioStream={localAudioStream}
                   />
                 )}
                 {peers
@@ -413,12 +552,15 @@ export function CallRoom({
                       isPinned={false}
                       onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: peer.peerId })}
                       tag={peer.tag}
+                      speakingColor={peer.speakingColor}
                       tabHidden={tabHidden}
                       audioEnabled={peer.audioEnabled}
                       videoEnabled={peer.videoEnabled}
                       videoStream={remoteStreams[peer.peerId]?.cameraStream ?? null}
                       audioStream={remoteStreams[peer.peerId]?.audioStream ?? null}
                       screenAudioStream={remoteStreams[peer.peerId]?.screenAudioStream ?? null}
+                      audioVolume={peerVolumes[peer.peerId] ?? 1}
+                      screenAudioVolume={screenVolume}
                     />
                   ))}
               </div>
@@ -432,9 +574,11 @@ export function CallRoom({
                 isPinned={false}
                 onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: 'local' })}
                 tag={myTag}
+                speakingColor={mySpeakingColor}
                 audioEnabled={audioEnabled}
                 videoEnabled={videoEnabled}
                 videoStream={localCameraStream}
+                localAudioStream={localAudioStream}
               />
               {peers.map((peer) => (
                 <VideoTile
@@ -444,12 +588,15 @@ export function CallRoom({
                   isPinned={false}
                   onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: peer.peerId })}
                   tag={peer.tag}
+                  speakingColor={peer.speakingColor}
                   tabHidden={tabHidden}
                   audioEnabled={peer.audioEnabled}
                   videoEnabled={peer.videoEnabled}
                   videoStream={remoteStreams[peer.peerId]?.cameraStream ?? null}
                   audioStream={remoteStreams[peer.peerId]?.audioStream ?? null}
                   screenAudioStream={remoteStreams[peer.peerId]?.screenAudioStream ?? null}
+                  audioVolume={peerVolumes[peer.peerId] ?? 1}
+                  screenAudioVolume={screenVolume}
                 />
               ))}
             </div>
@@ -459,7 +606,7 @@ export function CallRoom({
         {sidebar !== 'none' && (
           <aside className="sidebar">
             <div className="sidebar-header">
-              <strong>{sidebar === 'chat' ? 'Chat da chamada' : 'Participantes & Segurança'}</strong>
+              <strong>{sidebar === 'chat' ? 'Chat da chamada' : 'Participantes & Áudio'}</strong>
               <button className="btn btn-secondary btn-sm" onClick={() => setSidebar('none')}>
                 Fechar
               </button>
@@ -535,31 +682,54 @@ export function CallRoom({
                   </span>
                 </div>
 
-                {peers.map((p) => (
-                  <div className="participant-row" key={p.peerId}>
-                    <span>
-                      {p.name} {p.isOwner && <span className="badge badge-owner">Dono</span>}
-                    </span>
-                    {isOwner && !p.isOwner && (
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => onKickMember(p.peerId)}
-                          title="Remove da chamada agora (pode pedir para entrar depois)"
-                        >
-                          Expulsar
-                        </button>
-                        <button
-                          className="btn btn-danger btn-sm"
-                          onClick={() => onRevokeMember(p.memberId)}
-                          title="Remove e bloqueia o acesso permanentemente"
-                        >
-                          Revogar
-                        </button>
+                {peers.map((p) => {
+                  const vol = peerVolumes[p.peerId] ?? 1;
+                  return (
+                    <div className="participant-card" key={p.peerId}>
+                      <div className="participant-row" style={{ border: 'none', padding: 0 }}>
+                        <span>
+                          {p.name} {p.isOwner && <span className="badge badge-owner">Dono</span>}
+                        </span>
+                        {isOwner && !p.isOwner && (
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => onKickMember(p.peerId)}
+                              title="Remove da chamada agora (pode pedir para entrar depois)"
+                            >
+                              Expulsar
+                            </button>
+                            <button
+                              className="btn btn-danger btn-sm"
+                              onClick={() => onRevokeMember(p.memberId)}
+                              title="Remove e bloqueia o acesso permanentemente"
+                            >
+                              Revogar
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                ))}
+                      <div className="peer-vol-row">
+                        <span className="muted" style={{ fontSize: '0.75rem' }}>
+                          Volume: {Math.round(vol * 100)}%
+                        </span>
+                        <input
+                          type="range"
+                          className="quality-slider"
+                          min={0}
+                          max={100}
+                          value={Math.round(vol * 100)}
+                          onChange={(e) =>
+                            setPeerVolumes((prev) => ({
+                              ...prev,
+                              [p.peerId]: Number(e.target.value) / 100,
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </aside>
@@ -569,7 +739,7 @@ export function CallRoom({
       <footer className="call-controls">
         <button
           className={`ctrl-btn ${audioEnabled ? 'active' : 'off'}`}
-          onClick={onToggleAudio}
+          onClick={() => onToggleAudio()}
         >
           {audioEnabled ? 'Mic ligado' : 'Mic mutado'}
         </button>
@@ -598,10 +768,11 @@ export function CallRoom({
 
         <div className="more-wrap desktop-only">
           <button
-            className={`ctrl-btn ${moreMenuOpen || boardOpen || myTag ? 'active' : ''}`}
+            className={`ctrl-btn ${moreMenuOpen || boardOpen || myTag || polls.length > 0 ? 'active' : ''}`}
             onClick={() => setMoreMenuOpen((v) => !v)}
           >
             Mais
+            {polls.length > 0 && <span className="unread-dot">{polls.length}</span>}
           </button>
 
           {moreMenuOpen && (
@@ -614,9 +785,7 @@ export function CallRoom({
                       key={emoji}
                       type="button"
                       className="emoji-btn"
-                      onClick={() => {
-                        onSendReaction(emoji);
-                      }}
+                      onClick={() => onSendReaction(emoji)}
                     >
                       {emoji}
                     </button>
@@ -632,6 +801,24 @@ export function CallRoom({
                   {boardOpen ? 'Fechar quadro' : 'Quadro branco'}
                 </button>
                 <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setFunOpen(true);
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  Enquetes & Sorteios {polls.length > 0 ? `(${polls.length})` : ''}
+                </button>
+                <button
+                  className={`btn btn-sm ${clock.running ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    setClockOpen(true);
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  Cronômetro & Timer
+                </button>
+                <button
                   className={`btn btn-sm ${myTag ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => {
                     setTagsOpen(true);
@@ -643,20 +830,11 @@ export function CallRoom({
                 <button
                   className="btn btn-secondary btn-sm"
                   onClick={() => {
-                    setFunOpen(true);
+                    setAudioPrefsOpen(true);
                     setMoreMenuOpen(false);
                   }}
                 >
-                  Roleta, Dados & Moeda
-                </button>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setQualityOpen(true);
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  Qualidade ({streamQuality.height}p · {streamQuality.fps}fps)
+                  Áudio, Borda & Qualidade
                 </button>
                 <button
                   className={`btn btn-sm ${sidebar === 'people' ? 'btn-primary' : 'btn-secondary'}`}
@@ -665,7 +843,7 @@ export function CallRoom({
                     setMoreMenuOpen(false);
                   }}
                 >
-                  Pessoas & Segurança ({totalCount})
+                  Pessoas & Áudio ({totalCount})
                 </button>
               </div>
             </>
@@ -682,7 +860,9 @@ export function CallRoom({
           aria-label="Abrir menu"
         >
           ☰ Menu
-          {unreadCount > 0 && <span className="unread-dot">{unreadCount}</span>}
+          {(unreadCount > 0 || polls.length > 0) && (
+            <span className="unread-dot">{unreadCount + polls.length}</span>
+          )}
         </button>
       </footer>
 
@@ -705,22 +885,25 @@ export function CallRoom({
                   key={emoji}
                   type="button"
                   className="emoji-btn"
-                  onClick={() => {
-                    onSendReaction(emoji);
-                  }}
+                  onClick={() => onSendReaction(emoji)}
                 >
                   {emoji}
                 </button>
               ))}
             </div>
 
+            <button className="btn btn-secondary" onClick={() => void copyInvite()}>
+              {copied ? 'Link copiado!' : 'Copiar link da sala'}
+            </button>
+
             <button
               className="btn btn-secondary"
               onClick={() => {
-                void copyInvite();
+                setSidebar((s) => (s === 'chat' ? 'none' : 'chat'));
+                setMobileMenuOpen(false);
               }}
             >
-              {copied ? 'Link copiado!' : 'Copiar link da sala'}
+              Chat {unreadCount > 0 ? `(${unreadCount} novas)` : ''}
             </button>
 
             <button
@@ -731,6 +914,26 @@ export function CallRoom({
               }}
             >
               {boardOpen ? 'Fechar quadro branco' : 'Abrir quadro branco'}
+            </button>
+
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setFunOpen(true);
+                setMobileMenuOpen(false);
+              }}
+            >
+              Enquetes & Sorteios {polls.length > 0 ? `(${polls.length})` : ''}
+            </button>
+
+            <button
+              className={`btn ${clock.running ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                setClockOpen(true);
+                setMobileMenuOpen(false);
+              }}
+            >
+              Cronômetro & Timer
             </button>
 
             <button
@@ -746,21 +949,11 @@ export function CallRoom({
             <button
               className="btn btn-secondary"
               onClick={() => {
-                setFunOpen(true);
+                setAudioPrefsOpen(true);
                 setMobileMenuOpen(false);
               }}
             >
-              Roleta, Dados & Moeda
-            </button>
-
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                setSidebar((s) => (s === 'chat' ? 'none' : 'chat'));
-                setMobileMenuOpen(false);
-              }}
-            >
-              Chat {unreadCount > 0 ? `(${unreadCount} novas)` : ''}
+              Áudio, Borda & Qualidade
             </button>
 
             <button
@@ -770,7 +963,7 @@ export function CallRoom({
                 setMobileMenuOpen(false);
               }}
             >
-              Pessoas & Segurança ({totalCount})
+              Pessoas & Áudio ({totalCount})
             </button>
 
             {typeof navigator.mediaDevices?.getDisplayMedia === 'function' && (
@@ -785,20 +978,7 @@ export function CallRoom({
               </button>
             )}
 
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                setQualityOpen(true);
-                setMobileMenuOpen(false);
-              }}
-            >
-              Qualidade ({streamQuality.height}p · {streamQuality.fps}fps)
-            </button>
-
-            <button
-              className="btn btn-secondary"
-              onClick={onToggleTheme}
-            >
+            <button className="btn btn-secondary" onClick={onToggleTheme}>
               {theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
             </button>
 
@@ -855,7 +1035,13 @@ export function CallRoom({
 
       {funOpen && (
         <FunModal
+          myPeerId={myPeerId}
+          isOwner={isOwner}
+          polls={polls}
           lastEvent={lastFunEvent}
+          onCreatePoll={onCreatePoll}
+          onVotePoll={onVotePoll}
+          onClosePoll={onClosePoll}
           onFlipCoin={onFlipCoin}
           onRollDice={onRollDice}
           onSpinWheel={onSpinWheel}
@@ -863,100 +1049,37 @@ export function CallRoom({
         />
       )}
 
-      {qualityOpen && (
-        <div className="mobile-menu-backdrop" onClick={() => setQualityOpen(false)}>
-          <div className="mobile-menu-sheet fun-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="mobile-menu-header">
-              <strong>Qualidade da Transmissão</strong>
-              <button className="btn btn-secondary btn-sm" onClick={() => setQualityOpen(false)}>
-                Fechar
-              </button>
-            </div>
+      {clockOpen && (
+        <ClockModal
+          clock={clock}
+          displayMs={clockDisplayMs}
+          pinCorner={pinClockCorner}
+          onTogglePinCorner={setPinClockCorner}
+          onControl={onControlClock}
+          onClose={() => setClockOpen(false)}
+        />
+      )}
 
-            <div className="quality-control">
-              <div className="quality-label">
-                <span>Resolução da Câmera</span>
-                <strong>
-                  {Math.max(42, Math.round((streamQuality.height * 16) / 9))}×{streamQuality.height}px
-                  {streamQuality.height <= 48 ? ' (Batata)' : streamQuality.height >= 1080 ? ' (Full HD)' : ''}
-                </strong>
-              </div>
-              <input
-                type="range"
-                className="quality-slider"
-                min={24}
-                max={1080}
-                step={2}
-                value={streamQuality.height}
-                onChange={(e) =>
-                  onChangeStreamQuality({
-                    ...streamQuality,
-                    height: Number(e.target.value),
-                  })
-                }
-              />
-              <div className="quality-bounds">
-                <span>24px</span>
-                <span>1080p</span>
-              </div>
-              <p className="muted" style={{ fontSize: '0.75rem' }}>
-                A apresentação de tela sempre mantém no mínimo 720p · 15fps para continuar legível.
-              </p>
-            </div>
-
-            <div className="quality-control">
-              <div className="quality-label">
-                <span>Taxa de quadros (FPS)</span>
-                <strong>{streamQuality.fps} fps</strong>
-              </div>
-              <input
-                type="range"
-                className="quality-slider"
-                min={1}
-                max={30}
-                step={1}
-                value={streamQuality.fps}
-                onChange={(e) =>
-                  onChangeStreamQuality({
-                    ...streamQuality,
-                    fps: Number(e.target.value),
-                  })
-                }
-              />
-              <div className="quality-bounds">
-                <span>1 fps</span>
-                <span>30 fps</span>
-              </div>
-            </div>
-
-            <div className="dice-row">
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => onChangeStreamQuality({ height: 24, fps: 1 })}
-              >
-                24p · 1fps
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => onChangeStreamQuality({ height: 144, fps: 12 })}
-              >
-                144p · 12fps
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => onChangeStreamQuality({ height: 360, fps: 24 })}
-              >
-                360p · 24fps
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => onChangeStreamQuality({ height: 1080, fps: 30 })}
-              >
-                Full HD · 30fps
-              </button>
-            </div>
-          </div>
-        </div>
+      {audioPrefsOpen && (
+        <AudioPrefsModal
+          speakingColor={mySpeakingColor}
+          onChangeSpeakingColor={onChangeSpeakingColor}
+          shortcutM={shortcutM}
+          onToggleShortcutM={(next) => {
+            setShortcutM(next);
+            localStorage.setItem('orbee_shortcut_m', next ? '1' : '0');
+          }}
+          pushToTalk={pushToTalk}
+          onTogglePushToTalk={(next) => {
+            setPushToTalk(next);
+            localStorage.setItem('orbee_ptt', next ? '1' : '0');
+          }}
+          screenVolume={screenVolume}
+          onChangeScreenVolume={setScreenVolume}
+          streamQuality={streamQuality}
+          onChangeStreamQuality={onChangeStreamQuality}
+          onClose={() => setAudioPrefsOpen(false)}
+        />
       )}
     </div>
   );

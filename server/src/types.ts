@@ -26,6 +26,24 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface PollItem {
+  id: string;
+  creatorPeerId: string;
+  creatorName: string;
+  question: string;
+  options: string[];
+  votes: Record<string, number>;
+  createdAt: number;
+}
+
+export interface SharedClock {
+  mode: 'stopwatch' | 'timer';
+  running: boolean;
+  accumulatedMs: number;
+  startedAt: number | null;
+  durationMs: number;
+}
+
 export interface Participant {
   peerId: string;
   memberId: string;
@@ -35,6 +53,7 @@ export interface Participant {
   videoEnabled: boolean;
   screenEnabled: boolean;
   tag?: string;
+  speakingColor?: string;
   ws: WebSocket;
 }
 
@@ -66,5 +85,7 @@ export interface ActiveRoom {
   /** Saved 100% while at least 1 participant is in the room; wiped when empty */
   chatHistory: ChatMessage[];
   boardStrokes: BoardStroke[];
+  polls: PollItem[];
+  clock: SharedClock;
   pendingRequests: Map<string, PendingJoinRequest>;
 }

@@ -1127,3 +1127,146 @@ button {
   font-size: 0.74rem;
   color: var(--text-muted);
 }
+
+/* Polls, Clock Corner Pill, Volume Controls */
+.fun-tabs-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.polls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.poll-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.poll-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.poll-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.poll-option {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface);
+  font-size: 0.84rem;
+  text-align: left;
+}
+
+.poll-option.selected {
+  border-color: var(--primary);
+}
+
+.poll-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: var(--primary);
+  opacity: 0.2;
+  pointer-events: none;
+  transition: width 0.2s ease;
+}
+
+.poll-opt-text,
+.poll-opt-count {
+  position: relative;
+  z-index: 1;
+}
+
+.poll-opt-count {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.poll-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.clock-corner-pill {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 15;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 8px 6px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+  box-shadow: var(--shadow-soft);
+}
+
+.screen-vol-pill {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  background: var(--overlay-pill);
+  color: var(--overlay-pill-text);
+  padding: 5px 10px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  z-index: 6;
+}
+
+.screen-vol-pill input[type='range'] {
+  width: 80px;
+  accent-color: var(--primary);
+}
+
+.participant-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.peer-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.peer-vol-row .quality-slider {
+  flex: 1;
+}

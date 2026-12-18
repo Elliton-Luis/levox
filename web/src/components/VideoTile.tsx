@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useSpeakingDetector } from '../hooks/useSpeakingDetector';
 
 interface VideoTileProps {
   name: string;
@@ -7,12 +8,16 @@ interface VideoTileProps {
   isPinned?: boolean;
   onTogglePin?: () => void;
   tag?: string;
+  speakingColor?: string;
   tabHidden?: boolean;
   audioEnabled: boolean;
   videoEnabled: boolean;
   videoStream: MediaStream | null;
+  localAudioStream?: MediaStream | null;
   audioStream?: MediaStream | null;
   screenAudioStream?: MediaStream | null;
+  audioVolume?: number;
+  screenAudioVolume?: number;
 }
 
 function getInitials(name: string): string {
@@ -28,18 +33,23 @@ export function VideoTile({
   isPinned = false,
   onTogglePin,
   tag,
+  speakingColor = '#8fa8c8',
   tabHidden = false,
   audioEnabled,
   videoEnabled,
   videoStream,
-  audioStream,
-  screenAudioStream,
+  localAudioStream = null,
+  audioStream = null,
+  screenAudioStream = null,
+  audioVolume = 1,
+  screenAudioVolume = 1,
 }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const screenAudioRef = useRef<HTMLAudioElement>(null);
 
   const shouldRenderVideo = Boolean(videoEnabled && videoStream && (!tabHidden || isLocal));
+  const isSpeaking = useSpeakingDetector(isLocal ? localAudioStream : audioStream, audioEnabled);
 
   useEffect(() => {
     if (!isLocal && videoStream) {
@@ -59,13 +69,33 @@ export function VideoTile({
   }, [audioStream, isLocal]);
 
   useEffect(() => {
+    const el = audioRef.current;
+    if (!el || isLocal) return;
+    el.volume = Math.min(1, Math.max(0, audioVolume));
+  }, [audioVolume, isLocal]);
+
+  useEffect(() => {
     const el = screenAudioRef.current;
     if (!el || isLocal) return;
     el.srcObject = screenAudioStream || null;
   }, [screenAudioStream, isLocal]);
 
+  useEffect(() => {
+    const el = screenAudioRef.current;
+    if (!el || isLocal) return;
+    el.volume = Math.min(1, Math.max(0, screenAudioVolume));
+  }, [screenAudioVolume, isLocal]);
+
+  const activeColor = speakingColor || '#8fa8c8';
+  const tileStyle = isSpeaking
+    ? {
+        borderColor: activeColor,
+        boxShadow: `0 0 0 2px ${activeColor}, 0 0 16px ${activeColor}44`,
+      }
+    : undefined;
+
   return (
-    <div className="tile">
+    <div className="tile" style={tileStyle}>
       {shouldRenderVideo ? (
         <video
           ref={videoRef}

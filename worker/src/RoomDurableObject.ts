@@ -10,6 +10,25 @@ interface ParticipantAttachment {
   videoEnabled: boolean;
   screenEnabled: boolean;
   tag?: string;
+  speakingColor?: string;
+}
+
+interface PollItem {
+  id: string;
+  creatorPeerId: string;
+  creatorName: string;
+  question: string;
+  options: string[];
+  votes: Record<string, number>;
+  createdAt: number;
+}
+
+interface SharedClock {
+  mode: 'stopwatch' | 'timer';
+  running: boolean;
+  accumulatedMs: number;
+  startedAt: number | null;
+  durationMs: number;
 }
 
 interface PendingAttachment {
@@ -108,6 +127,12 @@ export class RoomDurableObject extends DurableObject {
         payload TEXT NOT NULL
       )`
     );
+    this.ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS ephemeral_kv (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )`
+    );
     this.sqlReady = true;
   }
 
@@ -189,6 +214,56 @@ export class RoomDurableObject extends DurableObject {
         }
       })
       .filter(Boolean);
+  }
+
+  private getPolls(): PollItem[] {
+    this.ensureSchema();
+    const rows = this.ctx.storage.sql
+      .exec("SELECT value FROM ephemeral_kv WHERE key = 'polls'")
+      .toArray();
+    if (rows.length === 0) return [];
+    try {
+      return JSON.parse(String(rows[0].value)) as PollItem[];
+    } catch {
+      return [];
+    }
+  }
+
+  private savePolls(polls: PollItem[]): void {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO ephemeral_kv (key, value) VALUES ('polls', ?)",
+      JSON.stringify(polls)
+    );
+  }
+
+  private getClock(): SharedClock {
+    this.ensureSchema();
+    const rows = this.ctx.storage.sql
+      .exec("SELECT value FROM ephemeral_kv WHERE key = 'clock'")
+      .toArray();
+    if (rows.length > 0) {
+      try {
+        return JSON.parse(String(rows[0].value)) as SharedClock;
+      } catch {
+        // Fallback default
+      }
+    }
+    return {
+      mode: 'stopwatch',
+      running: false,
+      accumulatedMs: 0,
+      startedAt: null,
+      durationMs: 5 * 60 * 1000,
+    };
+  }
+
+  private saveClock(clock: SharedClock): void {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO ephemeral_kv (key, value) VALUES ('clock', ?)",
+      JSON.stringify(clock)
+    );
   }
 
   private getVoteSummary(
@@ -305,6 +380,7 @@ export class RoomDurableObject extends DurableObject {
       videoEnabled: p.att.videoEnabled,
       screenEnabled: p.att.screenEnabled,
       tag: p.att.tag || '',
+      speakingColor: p.att.speakingColor || '',
     }));
 
     const peerId = randomHex(8);
@@ -334,6 +410,8 @@ export class RoomDurableObject extends DurableObject {
       peers: existingPeers,
       chatHistory: this.getChatHistory(),
       boardStrokes: this.getBoardStrokes(),
+      polls: this.getPolls(),
+      clock: this.getClock(),
     });
 
     this.broadcast(
@@ -348,6 +426,7 @@ export class RoomDurableObject extends DurableObject {
           videoEnabled: att.videoEnabled,
           screenEnabled: att.screenEnabled,
           tag: att.tag || '',
+          speakingColor: att.speakingColor || '',
         },
       },
       peerId
@@ -644,6 +723,107 @@ export class RoomDurableObject extends DurableObject {
       return;
     }
 
+    if (type === 'peer-color') {
+      const nextColor = typeof msg.color === 'string' ? msg.color.trim().slice(0, 20) : '';
+      att.speakingColor = nextColor;
+      ws.serializeAttachment(att);
+      this.broadcast({ type: 'peer-color', peerId: att.peerId, color: nextColor }, att.peerId);
+      return;
+    }
+
+    if (type === 'poll-create') {
+      const polls = this.getPolls();
+      if (polls.length >= 3) return;
+      const question = typeof msg.question === 'string' ? msg.question.trim().slice(0, 120) : '';
+      const rawOptions = Array.isArray(msg.options) ? msg.options : [];
+      const options = rawOptions
+        .filter((o): o is string => typeof o === 'string')
+        .map((o) => o.trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 10);
+      if (!question || options.length < 2) return;
+      polls.push({
+        id: randomHex(6),
+        creatorPeerId: att.peerId,
+        creatorName: att.name,
+        question,
+        options,
+        votes: {},
+        createdAt: Date.now(),
+      });
+      this.savePolls(polls);
+      this.broadcast({ type: 'polls-update', polls });
+      return;
+    }
+
+    if (type === 'poll-vote') {
+      const pollId = typeof msg.pollId === 'string' ? msg.pollId : '';
+      const optionIndex = Number(msg.optionIndex);
+      const polls = this.getPolls();
+      const poll = polls.find((p) => p.id === pollId);
+      if (!poll || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) {
+        return;
+      }
+      poll.votes[att.peerId] = optionIndex;
+      this.savePolls(polls);
+      this.broadcast({ type: 'polls-update', polls });
+      return;
+    }
+
+    if (type === 'poll-close') {
+      const pollId = typeof msg.pollId === 'string' ? msg.pollId : '';
+      const polls = this.getPolls();
+      const idx = polls.findIndex(
+        (p) => p.id === pollId && (p.creatorPeerId === att.peerId || att.isOwner)
+      );
+      if (idx !== -1) {
+        polls.splice(idx, 1);
+        this.savePolls(polls);
+        this.broadcast({ type: 'polls-update', polls });
+      }
+      return;
+    }
+
+    if (type === 'clock-control') {
+      const action = msg.action;
+      const now = Date.now();
+      const c = this.getClock();
+      if (action === 'set-mode') {
+        c.mode = msg.mode === 'timer' ? 'timer' : 'stopwatch';
+        c.running = false;
+        c.accumulatedMs = 0;
+        c.startedAt = null;
+      } else if (action === 'set-timer') {
+        const durationMs = Math.min(
+          24 * 3600 * 1000,
+          Math.max(10_000, Number(msg.durationMs) || 300_000)
+        );
+        c.mode = 'timer';
+        c.durationMs = durationMs;
+        c.running = false;
+        c.accumulatedMs = 0;
+        c.startedAt = null;
+      } else if (action === 'start') {
+        if (!c.running) {
+          c.running = true;
+          c.startedAt = now;
+        }
+      } else if (action === 'pause') {
+        if (c.running && c.startedAt !== null) {
+          c.accumulatedMs += now - c.startedAt;
+          c.running = false;
+          c.startedAt = null;
+        }
+      } else if (action === 'reset') {
+        c.running = false;
+        c.accumulatedMs = 0;
+        c.startedAt = null;
+      }
+      this.saveClock(c);
+      this.broadcast({ type: 'clock-update', clock: c });
+      return;
+    }
+
     if (type === 'fun-event') {
       const kind = msg.kind;
       const randBytes = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -869,6 +1049,7 @@ export class RoomDurableObject extends DurableObject {
         this.ensureSchema();
         this.ctx.storage.sql.exec('DELETE FROM ephemeral_chat');
         this.ctx.storage.sql.exec('DELETE FROM ephemeral_board');
+        this.ctx.storage.sql.exec('DELETE FROM ephemeral_kv');
         this.notifyPendingState();
         return;
       }

@@ -55,6 +55,14 @@ function getOrCreateActiveRoom(roomId: string): ActiveRoom {
       participants: new Map(),
       chatHistory: [],
       boardStrokes: [],
+      polls: [],
+      clock: {
+        mode: 'stopwatch',
+        running: false,
+        accumulatedMs: 0,
+        startedAt: null,
+        durationMs: 5 * 60 * 1000,
+      },
       pendingRequests: new Map(),
     };
     activeRooms.set(roomId, active);
@@ -86,6 +94,7 @@ function getPublicParticipants(active: ActiveRoom) {
     videoEnabled: p.videoEnabled,
     screenEnabled: p.screenEnabled,
     tag: p.tag || '',
+    speakingColor: p.speakingColor || '',
   }));
 }
 
@@ -216,6 +225,8 @@ function admitParticipant(
     peers: existingPeers,
     chatHistory: active.chatHistory,
     boardStrokes: active.boardStrokes,
+    polls: active.polls,
+    clock: active.clock,
   });
 
   broadcast(
@@ -231,6 +242,7 @@ function admitParticipant(
         videoEnabled: participant.videoEnabled,
         screenEnabled: participant.screenEnabled,
         tag: participant.tag || '',
+        speakingColor: participant.speakingColor || '',
       },
     },
     peerId
@@ -336,9 +348,17 @@ function cleanupConnection(ws: WebSocket): void {
       }
 
       if (active.participants.size === 0) {
-        // Last participant left: 100% of ephemeral chat and board are wiped!
+        // Last participant left: 100% of ephemeral chat, board, polls and clock are wiped!
         active.chatHistory = [];
         active.boardStrokes = [];
+        active.polls = [];
+        active.clock = {
+          mode: 'stopwatch',
+          running: false,
+          accumulatedMs: 0,
+          startedAt: null,
+          durationMs: 5 * 60 * 1000,
+        };
         notifyPendingRequestsState(active);
       } else if (room) {
         // Re-evaluate votes or transition from owner->vote if owner left
@@ -544,6 +564,96 @@ export function attachSignaling(server: Server): WebSocketServer {
         const nextTag = typeof msg.tag === 'string' ? msg.tag.trim().slice(0, 24) : '';
         sender.tag = nextTag;
         broadcast(active, { type: 'peer-tag', peerId: sender.peerId, tag: nextTag }, sender.peerId);
+        return;
+      }
+
+      if (type === 'peer-color') {
+        const nextColor = typeof msg.color === 'string' ? msg.color.trim().slice(0, 20) : '';
+        sender.speakingColor = nextColor;
+        broadcast(active, { type: 'peer-color', peerId: sender.peerId, color: nextColor }, sender.peerId);
+        return;
+      }
+
+      if (type === 'poll-create') {
+        if (active.polls.length >= 3) return;
+        const question = typeof msg.question === 'string' ? msg.question.trim().slice(0, 120) : '';
+        const rawOptions = Array.isArray(msg.options) ? msg.options : [];
+        const options = rawOptions
+          .filter((o): o is string => typeof o === 'string')
+          .map((o) => o.trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 10);
+        if (!question || options.length < 2) return;
+        active.polls.push({
+          id: generateShortId(),
+          creatorPeerId: sender.peerId,
+          creatorName: sender.name,
+          question,
+          options,
+          votes: {},
+          createdAt: Date.now(),
+        });
+        broadcast(active, { type: 'polls-update', polls: active.polls });
+        return;
+      }
+
+      if (type === 'poll-vote') {
+        const pollId = typeof msg.pollId === 'string' ? msg.pollId : '';
+        const optionIndex = Number(msg.optionIndex);
+        const poll = active.polls.find((p) => p.id === pollId);
+        if (!poll || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) {
+          return;
+        }
+        poll.votes[sender.peerId] = optionIndex;
+        broadcast(active, { type: 'polls-update', polls: active.polls });
+        return;
+      }
+
+      if (type === 'poll-close') {
+        const pollId = typeof msg.pollId === 'string' ? msg.pollId : '';
+        const idx = active.polls.findIndex(
+          (p) => p.id === pollId && (p.creatorPeerId === sender.peerId || sender.isOwner)
+        );
+        if (idx !== -1) {
+          active.polls.splice(idx, 1);
+          broadcast(active, { type: 'polls-update', polls: active.polls });
+        }
+        return;
+      }
+
+      if (type === 'clock-control') {
+        const action = msg.action;
+        const now = Date.now();
+        const c = active.clock;
+        if (action === 'set-mode') {
+          c.mode = msg.mode === 'timer' ? 'timer' : 'stopwatch';
+          c.running = false;
+          c.accumulatedMs = 0;
+          c.startedAt = null;
+        } else if (action === 'set-timer') {
+          const durationMs = Math.min(24 * 3600 * 1000, Math.max(10_000, Number(msg.durationMs) || 300_000));
+          c.mode = 'timer';
+          c.durationMs = durationMs;
+          c.running = false;
+          c.accumulatedMs = 0;
+          c.startedAt = null;
+        } else if (action === 'start') {
+          if (!c.running) {
+            c.running = true;
+            c.startedAt = now;
+          }
+        } else if (action === 'pause') {
+          if (c.running && c.startedAt !== null) {
+            c.accumulatedMs += now - c.startedAt;
+            c.running = false;
+            c.startedAt = null;
+          }
+        } else if (action === 'reset') {
+          c.running = false;
+          c.accumulatedMs = 0;
+          c.startedAt = null;
+        }
+        broadcast(active, { type: 'clock-update', clock: c });
         return;
       }
 

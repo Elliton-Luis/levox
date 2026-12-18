@@ -29,7 +29,9 @@ import type {
   FunEvent,
   JoinRequestItem,
   PeerInfo,
+  PollItem,
   RemoteStreams,
+  SharedClock,
   StreamQuality,
   WaitingState,
 } from '../types';
@@ -92,8 +94,20 @@ export function useRoom(roomId: string) {
   const [videoEnabled, setVideoEnabled] = useState(false);
   const [screenEnabled, setScreenEnabled] = useState(false);
   const [myTag, setMyTagState] = useState('');
+  const [mySpeakingColor, setMySpeakingColorState] = useState(
+    () => localStorage.getItem('orbee_speaking_color') || '#8fa8c8'
+  );
+  const [polls, setPolls] = useState<PollItem[]>([]);
+  const [clock, setClock] = useState<SharedClock>({
+    mode: 'stopwatch',
+    running: false,
+    accumulatedMs: 0,
+    startedAt: null,
+    durationMs: 5 * 60 * 1000,
+  });
   const [streamQuality, setStreamQuality] = useState<StreamQuality>({ height: 360, fps: 24 });
 
+  const [localAudioStream, setLocalAudioStream] = useState<MediaStream | null>(null);
   const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
 
@@ -146,6 +160,7 @@ export function useRoom(roomId: string) {
       screenAudioTrackRef.current.stop();
       screenAudioTrackRef.current = null;
     }
+    setLocalAudioStream(null);
     setLocalCameraStream(null);
     setLocalScreenStream(null);
     audioEnabledRef.current = false;
@@ -357,6 +372,7 @@ export function useRoom(roomId: string) {
           });
           const track = stream.getAudioTracks()[0];
           micTrackRef.current = track;
+          setLocalAudioStream(new MediaStream([track]));
           for (const slot of peerSlotsRef.current.values()) {
             await slot.micSender?.replaceTrack(track);
             await applySenderLimits(slot.micSender, 48_000, 'high');
@@ -373,6 +389,7 @@ export function useRoom(roomId: string) {
           micTrackRef.current.stop();
           micTrackRef.current = null;
         }
+        setLocalAudioStream(null);
         for (const slot of peerSlotsRef.current.values()) {
           await slot.micSender?.replaceTrack(null);
         }
@@ -643,12 +660,15 @@ export function useRoom(roomId: string) {
           participantCountRef.current = initialPeers.length + 1;
           setChatMessages((msg.chatHistory as ChatMessage[]) || []);
           setBoardStrokes((msg.boardStrokes as BoardStroke[]) || []);
+          setPolls((msg.polls as PollItem[]) || []);
+          if (msg.clock) setClock(msg.clock as SharedClock);
           setWaitingState(null);
           setPhase('in-call');
           playJoinRoomSound();
 
-          // Sync media state in case user enabled mic/cam before admission
+          // Sync media state & speaking color in case user enabled mic/cam before admission
           syncMediaState();
+          sendWs({ type: 'peer-color', color: mySpeakingColor });
 
           // Initiate WebRTC connections to all peers already in the room
           for (const peer of initialPeers) {
@@ -710,6 +730,25 @@ export function useRoom(roomId: string) {
           const peerId = msg.peerId as string;
           const tag = typeof msg.tag === 'string' ? msg.tag : '';
           setPeers((prev) => prev.map((p) => (p.peerId === peerId ? { ...p, tag } : p)));
+          return;
+        }
+
+        if (type === 'peer-color') {
+          const peerId = msg.peerId as string;
+          const speakingColor = typeof msg.color === 'string' ? msg.color : '';
+          setPeers((prev) =>
+            prev.map((p) => (p.peerId === peerId ? { ...p, speakingColor } : p))
+          );
+          return;
+        }
+
+        if (type === 'polls-update') {
+          setPolls((msg.polls as PollItem[]) || []);
+          return;
+        }
+
+        if (type === 'clock-update') {
+          if (msg.clock) setClock(msg.clock as SharedClock);
           return;
         }
 
@@ -822,6 +861,7 @@ export function useRoom(roomId: string) {
     setBoardStrokes([]);
     setLastFunEvent(null);
     setReactions([]);
+    setPolls([]);
     setJoinRequests([]);
     setMyTagState('');
     setPhase('lobby');
@@ -831,6 +871,46 @@ export function useRoom(roomId: string) {
     (tag: string) => {
       setMyTagState(tag);
       sendWs({ type: 'peer-tag', tag });
+    },
+    [sendWs]
+  );
+
+  const setMySpeakingColor = useCallback(
+    (color: string) => {
+      setMySpeakingColorState(color);
+      localStorage.setItem('orbee_speaking_color', color);
+      sendWs({ type: 'peer-color', color });
+    },
+    [sendWs]
+  );
+
+  const createPoll = useCallback(
+    (question: string, options: string[]) => {
+      sendWs({ type: 'poll-create', question, options });
+    },
+    [sendWs]
+  );
+
+  const votePoll = useCallback(
+    (pollId: string, optionIndex: number) => {
+      sendWs({ type: 'poll-vote', pollId, optionIndex });
+    },
+    [sendWs]
+  );
+
+  const closePoll = useCallback(
+    (pollId: string) => {
+      sendWs({ type: 'poll-close', pollId });
+    },
+    [sendWs]
+  );
+
+  const controlClock = useCallback(
+    (
+      action: 'start' | 'pause' | 'reset' | 'set-mode' | 'set-timer',
+      extra?: { mode?: 'stopwatch' | 'timer'; durationMs?: number }
+    ) => {
+      sendWs({ type: 'clock-control', action, ...extra });
     },
     [sendWs]
   );
@@ -954,7 +1034,11 @@ export function useRoom(roomId: string) {
     videoEnabled,
     screenEnabled,
     myTag,
+    mySpeakingColor,
+    polls,
+    clock,
     streamQuality,
+    localAudioStream,
     localCameraStream,
     localScreenStream,
     joinRoom,
@@ -964,6 +1048,11 @@ export function useRoom(roomId: string) {
     toggleScreenShare,
     updateStreamQuality,
     setMyTag,
+    setMySpeakingColor,
+    createPoll,
+    votePoll,
+    closePoll,
+    controlClock,
     sendChatMessage,
     sendBoardStroke,
     undoBoardStroke,
