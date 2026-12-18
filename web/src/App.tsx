@@ -165,6 +165,27 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
           sobre o conteúdo das reuniões.
         </span>
       </p>
+
+      <footer className="landing-footer">
+        <a
+          href="https://github.com/Elliton-Luis"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="landing-footer-link"
+        >
+          <i className="bi bi-github" />
+          <span>GitHub · Elliton-Luis</span>
+        </a>
+        <a
+          href="https://aethel-root.vercel.app/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="landing-footer-link"
+        >
+          <i className="bi bi-window" />
+          <span>Aethel Root · Outros apps</span>
+        </a>
+      </footer>
     </div>
   );
 }

@@ -1,0 +1,19 @@
+{
+  "name": "Orbee — Chamadas leves e ilimitadas",
+  "short_name": "Orbee",
+  "description": "Chamadas leves, gratuitas e sem limite de tempo para seu grupo.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111216",
+  "theme_color": "#111216",
+  "icons": [
+    {
+      "src": "/orbee-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
