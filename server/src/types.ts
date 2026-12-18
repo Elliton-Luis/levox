@@ -10,6 +10,8 @@ export interface RoomRecord {
   id: string;
   name: string;
   ownerTokenHash: string;
+  pinHash?: string;
+  locked?: boolean;
   requireApprovalEveryTime: boolean;
   /** Keyed by SHA-256 hash of memberToken */
   approvedMembers: Record<string, ApprovedMember>;
@@ -53,6 +55,7 @@ export interface Participant {
   videoEnabled: boolean;
   screenEnabled: boolean;
   tag?: string;
+  subtitle?: string;
   speakingColor?: string;
   ws: WebSocket;
 }
@@ -86,6 +89,7 @@ export interface BoardStroke {
   width: number;
   text?: string;
   groupId?: string;
+  rotation?: number;
   points: Array<[number, number]>;
 }
 

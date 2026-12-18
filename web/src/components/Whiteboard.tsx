@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { parseExcalidrawJson } from '../lib/excalidrawImport';
 import type { BoardStroke, BoardTool } from '../types';
 
 interface WhiteboardProps {
@@ -54,6 +55,20 @@ function distToSegment(
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 }
 
+function rotatePoint(
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  angle: number
+): [number, number] {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const dx = px - cx;
+  const dy = py - cy;
+  return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+}
+
 function getStrokeBounds(stroke: BoardStroke, w: number, h: number) {
   if (stroke.points.length === 0) {
     return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
@@ -87,23 +102,57 @@ function boxesIntersect(
   return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
 }
 
-function hitTestStroke(
-  stroke: BoardStroke,
+function isPointInExpandedRing(
   px: number,
   py: number,
+  b: { minX: number; minY: number; maxX: number; maxY: number },
+  bw: number,
+  bh: number,
+  padX: number,
+  padY: number
+): boolean {
+  const inOuter =
+    px >= b.minX - padX && px <= b.maxX + padX && py >= b.minY - padY && py <= b.maxY + padY;
+  if (!inOuter) return false;
+  if (bw <= padX * 2 || bh <= padY * 2) return true;
+  const inInner =
+    px > b.minX + padX && px < b.maxX - padX && py > b.minY + padY && py < b.maxY - padY;
+  return !inInner;
+}
+
+function hitTestStroke(
+  stroke: BoardStroke,
+  rawPx: number,
+  rawPy: number,
   w: number,
-  h: number
+  h: number,
+  useExpandedArea = false
 ): boolean {
   if (stroke.points.length === 0) return false;
-  const pad = Math.max(10, stroke.width * 2);
+  let px = rawPx;
+  let py = rawPy;
+  const b = getStrokeBounds(stroke, w, h);
+  if (stroke.rotation) {
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    [px, py] = rotatePoint(rawPx, rawPy, cx, cy, -stroke.rotation);
+  }
+  const bw = Math.max(12, b.maxX - b.minX);
+  const bh = Math.max(12, b.maxY - b.minY);
+  const padX = useExpandedArea ? Math.max(10, bw * 0.2) : 6;
+  const padY = useExpandedArea ? Math.max(10, bh * 0.2) : 6;
+  const pad = useExpandedArea
+    ? Math.max(12, stroke.width * 2, Math.min(bw, bh) * 0.2)
+    : Math.max(10, stroke.width * 2);
 
   if (stroke.tool === 'text' || stroke.tool === 'stickman') {
-    const b = getStrokeBounds(stroke, w, h);
-    return px >= b.minX - 6 && px <= b.maxX + 6 && py >= b.minY - 6 && py <= b.maxY + 6;
+    return px >= b.minX - padX && px <= b.maxX + padX && py >= b.minY - padY && py <= b.maxY + padY;
   }
 
   if (stroke.tool === 'rect' && stroke.points.length >= 2) {
-    const b = getStrokeBounds(stroke, w, h);
+    if (useExpandedArea) {
+      return isPointInExpandedRing(px, py, b, bw, bh, padX, padY);
+    }
     const nearLeft = Math.abs(px - b.minX) <= pad && py >= b.minY - pad && py <= b.maxY + pad;
     const nearRight = Math.abs(px - b.maxX) <= pad && py >= b.minY - pad && py <= b.maxY + pad;
     const nearTop = Math.abs(py - b.minY) <= pad && px >= b.minX - pad && px <= b.maxX + pad;
@@ -112,12 +161,17 @@ function hitTestStroke(
   }
 
   if (stroke.tool === 'circle' && stroke.points.length >= 2) {
-    const b = getStrokeBounds(stroke, w, h);
     const cx = (b.minX + b.maxX) / 2;
     const cy = (b.minY + b.maxY) / 2;
     const rx = Math.max(4, (b.maxX - b.minX) / 2);
     const ry = Math.max(4, (b.maxY - b.minY) / 2);
     const norm = Math.sqrt(((px - cx) / rx) ** 2 + ((py - cy) / ry) ** 2);
+    if (useExpandedArea) {
+      const minR = Math.min(rx, ry);
+      const outer = Math.max(1.2, 1 + 10 / minR);
+      const inner = minR > 15 ? 0.8 : 0;
+      return norm >= inner && norm <= outer;
+    }
     return Math.abs(norm - 1) * Math.min(rx, ry) <= pad + 4;
   }
 
@@ -148,6 +202,14 @@ function drawStroke(
   if (stroke.points.length === 0) return;
 
   ctx.save();
+  if (stroke.rotation) {
+    const b = getStrokeBounds(stroke, w, h);
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate(stroke.rotation);
+    ctx.translate(-cx, -cy);
+  }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = stroke.width;
@@ -308,12 +370,20 @@ export function Whiteboard({
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const activeStrokeRef = useRef<BoardStroke | null>(null);
   const dragStateRef = useRef<{
     startX: number;
     startY: number;
     originals: BoardStroke[];
     currentMoved: BoardStroke[];
+  } | null>(null);
+  const rotateStateRef = useRef<{
+    cx: number;
+    cy: number;
+    startAngle: number;
+    originals: BoardStroke[];
+    currentRotated: BoardStroke[];
   } | null>(null);
   const marqueeRef = useRef<{
     startX: number;
@@ -322,6 +392,39 @@ export function Whiteboard({
     endY: number;
   } | null>(null);
   const erasingRef = useRef(false);
+
+  const getCombinedBounds = useCallback(
+    (items: BoardStroke[], w: number, h: number) => {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const s of items) {
+        const b = getStrokeBounds(s, w, h);
+        if (b.minX < minX) minX = b.minX;
+        if (b.minY < minY) minY = b.minY;
+        if (b.maxX > maxX) maxX = b.maxX;
+        if (b.maxY > maxY) maxY = b.maxY;
+      }
+      return { minX, minY, maxX, maxY };
+    },
+    []
+  );
+
+  const getRotateHandlePos = useCallback(
+    (items: BoardStroke[], w: number, h: number): { hx: number; hy: number; cx: number; cy: number } | null => {
+      if (items.length === 0) return null;
+      const b = getCombinedBounds(items, w, h);
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      if (items.length === 1 && items[0].rotation) {
+        const [hx, hy] = rotatePoint(cx, b.minY - 26, cx, cy, items[0].rotation);
+        return { hx, hy, cx, cy };
+      }
+      return { hx: cx, hy: b.minY - 26, cx, cy };
+    },
+    [getCombinedBounds]
+  );
 
   const redrawAll = useCallback(() => {
     const canvas = canvasRef.current;
@@ -337,21 +440,62 @@ export function Whiteboard({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    const dragMap = new Map(
-      dragStateRef.current?.currentMoved.map((s) => [s.id, s]) ?? []
-    );
+    const activeOverride =
+      rotateStateRef.current?.currentRotated ?? dragStateRef.current?.currentMoved ?? [];
+    const overrideMap = new Map(activeOverride.map((s) => [s.id, s]));
+
+    const renderedSelected: BoardStroke[] = [];
 
     for (const raw of strokes) {
-      const s = dragMap.get(raw.id) ?? raw;
+      const s = overrideMap.get(raw.id) ?? raw;
       drawStroke(ctx, s, cssW, cssH);
 
       if (selectedIds.includes(s.id)) {
+        renderedSelected.push(s);
         const b = getStrokeBounds(s, cssW, cssH);
+        const cx = (b.minX + b.maxX) / 2;
+        const cy = (b.minY + b.maxY) / 2;
         ctx.save();
+        if (s.rotation) {
+          ctx.translate(cx, cy);
+          ctx.rotate(s.rotation);
+          ctx.translate(-cx, -cy);
+        }
         ctx.strokeStyle = s.groupId ? '#f59e0b' : '#3b82f6';
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
         ctx.strokeRect(b.minX - 6, b.minY - 6, b.maxX - b.minX + 12, b.maxY - b.minY + 12);
+        ctx.restore();
+      }
+    }
+
+    // Draw rotation handle for active selection
+    if (renderedSelected.length > 0 && tool === 'select') {
+      const handle = getRotateHandlePos(renderedSelected, cssW, cssH);
+      if (handle) {
+        const b = getCombinedBounds(renderedSelected, cssW, cssH);
+        const topX =
+          renderedSelected.length === 1 && renderedSelected[0].rotation
+            ? rotatePoint(handle.cx, b.minY - 6, handle.cx, handle.cy, renderedSelected[0].rotation)[0]
+            : handle.cx;
+        const topY =
+          renderedSelected.length === 1 && renderedSelected[0].rotation
+            ? rotatePoint(handle.cx, b.minY - 6, handle.cx, handle.cy, renderedSelected[0].rotation)[1]
+            : b.minY - 6;
+
+        ctx.save();
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(topX, topY);
+        ctx.lineTo(handle.hx, handle.hy);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(handle.hx, handle.hy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
     }
@@ -377,7 +521,7 @@ export function Whiteboard({
     }
 
     ctx.restore();
-  }, [selectedIds, strokes]);
+  }, [getCombinedBounds, getRotateHandlePos, selectedIds, strokes, tool]);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -434,10 +578,31 @@ export function Whiteboard({
     };
   };
 
-  const findTopStrokeAt = (px: number, py: number, w: number, h: number): BoardStroke | null => {
+  const findTopStrokeAt = (
+    px: number,
+    py: number,
+    w: number,
+    h: number,
+    useExpandedArea = false
+  ): BoardStroke | null => {
     for (let i = strokes.length - 1; i >= 0; i--) {
-      if (hitTestStroke(strokes[i], px, py, w, h)) {
+      if (hitTestStroke(strokes[i], px, py, w, h, useExpandedArea)) {
         return strokes[i];
+      }
+    }
+    if (useExpandedArea) {
+      const checkedGroups = new Set<string>();
+      for (let i = strokes.length - 1; i >= 0; i--) {
+        const gid = strokes[i].groupId;
+        if (!gid || checkedGroups.has(gid)) continue;
+        checkedGroups.add(gid);
+        const groupItems = strokes.filter((s) => s.groupId === gid);
+        const b = getCombinedBounds(groupItems, w, h);
+        const bw = Math.max(12, b.maxX - b.minX);
+        const bh = Math.max(12, b.maxY - b.minY);
+        const padX = Math.max(10, bw * 0.2);
+        const padY = Math.max(10, bh * 0.2);
+        if (isPointInExpandedRing(px, py, b, bw, bh, padX, padY)) return strokes[i];
       }
     }
     return null;
@@ -478,7 +643,24 @@ export function Whiteboard({
 
     if (tool === 'select') {
       e.currentTarget.setPointerCapture(e.pointerId);
-      const hit = findTopStrokeAt(px, py, w, h);
+
+      // Check rotation handle first
+      if (selectedIds.length > 0) {
+        const currentSelected = strokes.filter((s) => selectedIds.includes(s.id));
+        const handle = getRotateHandlePos(currentSelected, w, h);
+        if (handle && Math.hypot(px - handle.hx, py - handle.hy) <= 13) {
+          rotateStateRef.current = {
+            cx: handle.cx,
+            cy: handle.cy,
+            startAngle: Math.atan2(py - handle.cy, px - handle.cx),
+            originals: currentSelected,
+            currentRotated: currentSelected,
+          };
+          return;
+        }
+      }
+
+      const hit = findTopStrokeAt(px, py, w, h, true);
       if (!hit) {
         if (!e.shiftKey && !multiSelect) setSelectedIds([]);
         marqueeRef.current = { startX: px, startY: py, endX: px, endY: py };
@@ -531,6 +713,19 @@ export function Whiteboard({
       return;
     }
 
+    if (tool === 'select' && rotateStateRef.current) {
+      const { px, py } = getCssCoords(e);
+      const st = rotateStateRef.current;
+      const angle = Math.atan2(py - st.cy, px - st.cx);
+      const delta = angle - st.startAngle;
+      st.currentRotated = st.originals.map((s) => ({
+        ...s,
+        rotation: (s.rotation || 0) + delta,
+      }));
+      redrawAll();
+      return;
+    }
+
     if (tool === 'select' && marqueeRef.current) {
       const { px, py } = getCssCoords(e);
       marqueeRef.current.endX = px;
@@ -578,6 +773,14 @@ export function Whiteboard({
 
   const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
     erasingRef.current = false;
+
+    if (rotateStateRef.current) {
+      const { currentRotated } = rotateStateRef.current;
+      rotateStateRef.current = null;
+      onUpdateStrokes(currentRotated);
+      redrawAll();
+      return;
+    }
 
     if (marqueeRef.current) {
       const m = marqueeRef.current;
@@ -654,6 +857,21 @@ export function Whiteboard({
   const ungroupSelected = () => {
     if (!hasGroupSelected) return;
     onUpdateStrokes(selectedStrokes.map((s) => ({ ...s, groupId: undefined })));
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = parseExcalidrawJson(text, theme);
+      for (const stroke of imported) {
+        onAddStroke(stroke);
+      }
+    } catch {
+      // Ignore invalid JSON file
+    }
   };
 
   const handleExport = () => {
@@ -738,16 +956,33 @@ export function Whiteboard({
               </button>
             )}
             {selectedIds.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                onClick={() => {
-                  onDeleteStrokes(selectedIds);
-                  setSelectedIds([]);
-                }}
-              >
-                <i className="bi bi-trash-fill" /> ({selectedIds.length})
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    onUpdateStrokes(
+                      selectedStrokes.map((s) => ({
+                        ...s,
+                        rotation: (s.rotation || 0) + Math.PI / 4,
+                      }))
+                    )
+                  }
+                  title="Girar seleção 45°"
+                >
+                  <i className="bi bi-arrow-clockwise" /> 45°
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => {
+                    onDeleteStrokes(selectedIds);
+                    setSelectedIds([]);
+                  }}
+                >
+                  <i className="bi bi-trash-fill" /> ({selectedIds.length})
+                </button>
+              </>
             )}
           </div>
         )}
@@ -817,6 +1052,21 @@ export function Whiteboard({
             <i className="bi bi-trash" />
             <span className="tool-label-text">Limpar</span>
           </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => importInputRef.current?.click()}
+            title="Importar arquivo .excalidraw"
+          >
+            <i className="bi bi-upload" />
+            <span className="tool-label-text">Importar</span>
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".excalidraw,application/json"
+            style={{ display: 'none' }}
+            onChange={(e) => void handleImportFile(e)}
+          />
           <button className="btn btn-secondary btn-sm" onClick={handleExport} title="Exportar imagem">
             <i className="bi bi-download" />
             <span className="tool-label-text">Exportar</span>
@@ -826,6 +1076,27 @@ export function Whiteboard({
           </button>
         </div>
       </div>
+
+      {tool === 'select' && (
+        <div className="board-hint">
+          <i className="bi bi-info-circle" />
+          {selectedIds.length === 0
+            ? 'Clique em um item ou arraste uma caixa no fundo. Use Shift+clique ou o botão Multi para selecionar vários e clicar em Travar juntos.'
+            : selectedIds.length === 1
+              ? 'Arraste para mover, use a alça circular acima para girar, ou selecione mais itens para travar juntos.'
+              : `${selectedIds.length} itens selecionados — arraste para mover juntos ou clique em Travar juntos para grudar permanentemente.`}
+        </div>
+      )}
+      {tool === 'text' && (
+        <div className="board-hint">
+          <i className="bi bi-fonts" /> Clique em qualquer lugar do quadro, digite e aperte Enter.
+        </div>
+      )}
+      {tool === 'eraser' && (
+        <div className="board-hint">
+          <i className="bi bi-eraser-fill" /> Clique ou passe o mouse pressionado sobre qualquer linha, forma ou texto para apagar a entidade inteira.
+        </div>
+      )}
 
       <div className="board-canvas-wrap" ref={wrapRef}>
         <canvas

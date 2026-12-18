@@ -14,6 +14,7 @@ export interface PeerInfo {
   videoEnabled: boolean;
   screenEnabled: boolean;
   tag?: string;
+  subtitle?: string;
   speakingColor?: string;
 }
 
@@ -139,6 +140,7 @@ export interface BoardStroke {
   width: number;
   text?: string;
   groupId?: string;
+  rotation?: number;
   points: Array<[number, number]>;
 }
 

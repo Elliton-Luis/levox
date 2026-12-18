@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { playTimerDoneSound } from '../lib/sound';
+import { ChatLink } from './ChatLink';
 
-const URL_REGEX = /(https?:\/\/[^\s<]+)/g;
+const URL_REGEX =
+  /((?:https?:\/\/[^\s<]+)|(?<![@\w.-])(?:[a-zA-Z0-9-]+\.)+(?:vercel\.app|pages\.dev|fly\.dev|workers\.dev|com\.br|org\.br|net\.br|edu\.br|gov\.br|com|dev|io|app|org|net|ai|gg|me|co|tv|br|xyz|tech|live|cloud|site|online|store|info|be|ly|to|cc)(?::\d{2,5})?(?:\/[^\s<]*)?)/gi;
+
+function isUrlToken(part: string): boolean {
+  return /^(?:https?:\/\/|(?:[a-zA-Z0-9-]+\.)+(?:vercel\.app|pages\.dev|fly\.dev|workers\.dev|com\.br|org\.br|net\.br|edu\.br|gov\.br|com|dev|io|app|org|net|ai|gg|me|co|tv|br|xyz|tech|live|cloud|site|online|store|info|be|ly|to|cc)(?::\d{2,5})?(?:\/|$))/i.test(
+    part
+  );
+}
 
 function renderChatText(text: string): ReactNode {
   const parts = text.split(URL_REGEX);
   return parts.map((part, idx) => {
-    if (part.startsWith('http://') || part.startsWith('https://')) {
+    if (part && isUrlToken(part)) {
+      const cleanPart = part.replace(/[.,!?;:)]+$/, '');
+      const trailing = part.slice(cleanPart.length);
+      const href = /^https?:\/\//i.test(cleanPart) ? cleanPart : `https://${cleanPart}`;
       return (
-        <a
-          key={idx}
-          href={part}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="chat-link"
-        >
-          {part}
-        </a>
+        <span key={`${idx}-${cleanPart}`}>
+          <ChatLink url={href} />
+          {trailing}
+        </span>
       );
     }
     return part;
@@ -51,6 +57,7 @@ interface CallRoomProps {
   myPeerId: string;
   isOwner: boolean;
   requireApprovalEveryTime: boolean;
+  roomLocked: boolean;
   peers: PeerInfo[];
   peerStates: Record<string, RTCPeerConnectionState>;
   remoteStreams: Record<string, RemoteStreams>;
@@ -66,6 +73,7 @@ interface CallRoomProps {
   videoEnabled: boolean;
   screenEnabled: boolean;
   myTag: string;
+  mySubtitle: string;
   mySpeakingColor: string;
   streamQuality: StreamQuality;
   localAudioStream: MediaStream | null;
@@ -75,6 +83,7 @@ interface CallRoomProps {
   onToggleVideo: () => void;
   onToggleScreen: () => void;
   onChangeTag: (tag: string) => void;
+  onChangeSubtitle: (subtitle: string) => void;
   onChangeSpeakingColor: (color: string) => void;
   onChangeStreamQuality: (q: StreamQuality) => void;
   onSendChat: (text: string) => void;
@@ -97,6 +106,7 @@ interface CallRoomProps {
   onSendReaction: (emoji: string) => void;
   onDecideJoin: (requestId: string, approve: boolean) => void;
   onToggleRequireApproval: (next: boolean) => void;
+  onToggleRoomLock: (next: boolean) => void;
   onKickMember: (peerId: string) => void;
   onRevokeMember: (memberId: string) => void;
   onLeave: () => void;
@@ -110,6 +120,7 @@ export function CallRoom({
   myPeerId,
   isOwner,
   requireApprovalEveryTime,
+  roomLocked,
   peers,
   peerStates,
   remoteStreams,
@@ -125,6 +136,7 @@ export function CallRoom({
   videoEnabled,
   screenEnabled,
   myTag,
+  mySubtitle,
   mySpeakingColor,
   streamQuality,
   localAudioStream,
@@ -134,6 +146,7 @@ export function CallRoom({
   onToggleVideo,
   onToggleScreen,
   onChangeTag,
+  onChangeSubtitle,
   onChangeSpeakingColor,
   onChangeStreamQuality,
   onSendChat,
@@ -153,6 +166,7 @@ export function CallRoom({
   onSendReaction,
   onDecideJoin,
   onToggleRequireApproval,
+  onToggleRoomLock,
   onKickMember,
   onRevokeMember,
   onLeave,
@@ -168,6 +182,11 @@ export function CallRoom({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [pinClockCorner, setPinClockCorner] = useState(true);
+  const [subtitleOpen, setSubtitleOpen] = useState(false);
+  const [subtitleDraft, setSubtitleDraft] = useState('');
+  const [capacityNotice, setCapacityNotice] = useState<null | 5 | 10>(null);
+  const seen5Ref = useRef(false);
+  const seen10Ref = useRef(false);
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   const timerDoneRef = useRef(false);
 
@@ -349,6 +368,17 @@ export function CallRoom({
   const totalCount = peers.length + 1;
   const hasFailedP2P = peers.some((p) => peerStates[p.peerId] === 'failed');
 
+  useEffect(() => {
+    if (totalCount >= 10 && !seen10Ref.current) {
+      seen10Ref.current = true;
+      seen5Ref.current = true;
+      setCapacityNotice(10);
+    } else if (totalCount >= 5 && !seen5Ref.current) {
+      seen5Ref.current = true;
+      setCapacityNotice(5);
+    }
+  }, [totalCount]);
+
   return (
     <div className="call-shell">
       <header className="call-header">
@@ -356,9 +386,24 @@ export function CallRoom({
           <span className="room-title">{roomName}</span>
           <span className="badge">{totalCount} na call</span>
           {isOwner && <span className="badge badge-owner">Dono</span>}
+          {roomLocked && (
+            <span className="badge" style={{ borderColor: 'var(--danger-soft-border)', color: 'var(--danger)' }}>
+              <i className="bi bi-lock-fill" /> Trancada
+            </span>
+          )}
         </div>
 
         <div className="header-right header-desktop-only">
+          {isOwner && (
+            <button
+              className={`btn btn-sm ${roomLocked ? 'btn-danger' : 'btn-secondary'}`}
+              onClick={() => onToggleRoomLock(!roomLocked)}
+              title={roomLocked ? 'Destrancar sala' : 'Trancar sala para novas entradas'}
+            >
+              <i className={`bi ${roomLocked ? 'bi-lock-fill' : 'bi-unlock'}`} />
+              {roomLocked ? 'Destrancar' : 'Trancar sala'}
+            </button>
+          )}
           <button className="btn btn-secondary btn-sm" onClick={onToggleTheme}>
             <i className={`bi ${theme === 'dark' ? 'bi-moon-fill' : 'bi-sun-fill'}`} />
             {theme === 'dark' ? 'Escuro' : 'Claro'}
@@ -520,6 +565,7 @@ export function CallRoom({
                   isLocal
                   isOwner={isOwner}
                   tag={myTag}
+                  subtitle={mySubtitle}
                   speakingColor={mySpeakingColor}
                   audioEnabled={audioEnabled}
                   videoEnabled={videoEnabled}
@@ -532,6 +578,7 @@ export function CallRoom({
                     name={peer.name}
                     isOwner={peer.isOwner}
                     tag={peer.tag}
+                    subtitle={peer.subtitle}
                     speakingColor={peer.speakingColor}
                     tabHidden={tabHidden}
                     audioEnabled={peer.audioEnabled}
@@ -557,6 +604,7 @@ export function CallRoom({
                       isPinned
                       onTogglePin={() => setPinnedTarget(null)}
                       tag={myTag}
+                      subtitle={mySubtitle}
                       speakingColor={mySpeakingColor}
                       audioEnabled={audioEnabled}
                       videoEnabled={videoEnabled}
@@ -570,6 +618,7 @@ export function CallRoom({
                       isPinned
                       onTogglePin={() => setPinnedTarget(null)}
                       tag={pinnedCameraPeer.tag}
+                      subtitle={pinnedCameraPeer.subtitle}
                       speakingColor={pinnedCameraPeer.speakingColor}
                       tabHidden={tabHidden}
                       audioEnabled={pinnedCameraPeer.audioEnabled}
@@ -627,6 +676,7 @@ export function CallRoom({
                     isPinned={false}
                     onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: 'local' })}
                     tag={myTag}
+                    subtitle={mySubtitle}
                     speakingColor={mySpeakingColor}
                     audioEnabled={audioEnabled}
                     videoEnabled={videoEnabled}
@@ -644,6 +694,7 @@ export function CallRoom({
                       isPinned={false}
                       onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: peer.peerId })}
                       tag={peer.tag}
+                      subtitle={peer.subtitle}
                       speakingColor={peer.speakingColor}
                       tabHidden={tabHidden}
                       audioEnabled={peer.audioEnabled}
@@ -666,6 +717,7 @@ export function CallRoom({
                 isPinned={false}
                 onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: 'local' })}
                 tag={myTag}
+                subtitle={mySubtitle}
                 speakingColor={mySpeakingColor}
                 audioEnabled={audioEnabled}
                 videoEnabled={videoEnabled}
@@ -680,6 +732,7 @@ export function CallRoom({
                   isPinned={false}
                   onTogglePin={() => setPinnedTarget({ kind: 'camera', peerId: peer.peerId })}
                   tag={peer.tag}
+                  subtitle={peer.subtitle}
                   speakingColor={peer.speakingColor}
                   tabHidden={tabHidden}
                   audioEnabled={peer.audioEnabled}
@@ -761,6 +814,14 @@ export function CallRoom({
                         onChange={(e) => onToggleRequireApproval(e.target.checked)}
                       />
                       <span>Exigir aprovação a cada entrada</span>
+                    </label>
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={roomLocked}
+                        onChange={(e) => onToggleRoomLock(e.target.checked)}
+                      />
+                      <span>Trancar sala (impedir novas entradas)</span>
                     </label>
                     <p className="muted" style={{ fontSize: '0.76rem' }}>
                       Quando desmarcado, quem já foi aprovado entra direto mesmo após a sala esvaziar.
@@ -929,6 +990,17 @@ export function CallRoom({
                   {myTag ? `Tag: ${myTag}` : 'Tags de status'}
                 </button>
                 <button
+                  className={`btn btn-sm ${mySubtitle ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    setSubtitleDraft(mySubtitle);
+                    setSubtitleOpen(true);
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  <i className={`bi ${mySubtitle ? 'bi-card-text' : 'bi-chat-square-text'}`} />
+                  {mySubtitle ? `Subtítulo: ${mySubtitle}` : 'Subtítulo na call'}
+                </button>
+                <button
                   className={`btn btn-sm ${audioPrefsOpen ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => {
                     setAudioPrefsOpen(true);
@@ -1070,6 +1142,18 @@ export function CallRoom({
             </button>
 
             <button
+              className={`btn ${mySubtitle ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                setSubtitleDraft(mySubtitle);
+                setSubtitleOpen(true);
+                setMobileMenuOpen(false);
+              }}
+            >
+              <i className={`bi ${mySubtitle ? 'bi-card-text' : 'bi-chat-square-text'}`} />
+              {mySubtitle ? `Subtítulo: ${mySubtitle}` : 'Subtítulo na call'}
+            </button>
+
+            <button
               className="btn btn-secondary"
               onClick={() => {
                 setAudioPrefsOpen(true);
@@ -1108,6 +1192,81 @@ export function CallRoom({
               <i className={`bi ${theme === 'dark' ? 'bi-sun' : 'bi-moon-fill'}`} />
               {theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {capacityNotice && (
+        <div className="capacity-toast" role="status">
+          <i className="bi bi-speedometer2" style={{ color: 'var(--primary)', fontSize: '1.1rem', flexShrink: 0 }} />
+          <span style={{ flex: 1, fontSize: '0.84rem', lineHeight: 1.35 }}>
+            {capacityNotice === 10
+              ? 'O sistema detectou 10 usuários (limite da sala). A qualidade de câmera e compartilhamento de tela é reduzida para manter a estabilidade.'
+              : 'O sistema detectou 5 usuários. A partir de agora, o compartilhamento de tela e câmera reduz a qualidade para manter a call leve.'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setCapacityNotice(null)}
+            title="Fechar aviso"
+          >
+            <i className="bi bi-x-lg" />
+          </button>
+        </div>
+      )}
+
+      {subtitleOpen && (
+        <div className="mobile-menu-backdrop" onClick={() => setSubtitleOpen(false)}>
+          <div className="mobile-menu-sheet fun-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="mobile-menu-header">
+              <strong>Subtítulo do perfil (só nesta call)</strong>
+              <button className="btn btn-secondary btn-sm" onClick={() => setSubtitleOpen(false)} title="Fechar">
+                <i className="bi bi-x-lg" />
+              </button>
+            </div>
+            <p className="muted">
+              Aparece abaixo do seu nome para todos na sala e some automaticamente quando você sair.
+            </p>
+            <input
+              type="text"
+              className="input"
+              maxLength={60}
+              placeholder="Ex: Jogando, Só ouvindo, Trabalhando..."
+              value={subtitleDraft}
+              onChange={(e) => setSubtitleDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  onChangeSubtitle(subtitleDraft);
+                  setSubtitleOpen(false);
+                }
+              }}
+              autoFocus
+            />
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              {mySubtitle && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    onChangeSubtitle('');
+                    setSubtitleDraft('');
+                    setSubtitleOpen(false);
+                  }}
+                >
+                  Limpar
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  onChangeSubtitle(subtitleDraft);
+                  setSubtitleOpen(false);
+                }}
+              >
+                Salvar subtítulo
+              </button>
+            </div>
           </div>
         </div>
       )}

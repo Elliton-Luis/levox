@@ -51,10 +51,14 @@ export function FunModal({
   const [tab, setTab] = useState<'polls' | 'wheel' | 'dice' | 'coin'>('polls');
   const [sides, setSides] = useState(20);
   const [diceCount, setDiceCount] = useState(1);
-  const [diceModifier, setDiceModifier] = useState(0);
+  const [diceModifierInput, setDiceModifierInput] = useState('0');
+  const diceModifier = (() => {
+    const parsed = parseInt(diceModifierInput, 10);
+    return Number.isFinite(parsed) ? Math.min(99, Math.max(-99, parsed)) : 0;
+  })();
   const [wheelInput, setWheelInput] = useState('Pizza\nHambúrguer\nSushi\nTacos');
   const [wheelRotation, setWheelRotation] = useState(0);
-  const [dicePreview, setDicePreview] = useState<number>(1);
+  const [dicePreviews, setDicePreviews] = useState<number[]>([1]);
 
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptionsInput, setPollOptionsInput] = useState('Sim\nNão');
@@ -84,14 +88,17 @@ export function FunModal({
     }
   }, [lastEvent]);
 
-  // Suspenseful rapid number shuffle while dice is rolling
+  // Suspenseful rapid number shuffle while dice is rolling (raw die values, no modifier)
   useEffect(() => {
     if (lastEvent?.kind === 'dice' && !revealed) {
-      const min = lastEvent.count + lastEvent.modifier;
-      const max = lastEvent.count * lastEvent.sides + lastEvent.modifier;
+      const count = Math.max(1, lastEvent.count);
+      const maxSides = Math.max(2, lastEvent.sides);
+      const rollFaces = () =>
+        Array.from({ length: count }, () => Math.floor(Math.random() * maxSides) + 1);
+      setDicePreviews(rollFaces());
       const id = window.setInterval(() => {
-        setDicePreview(Math.floor(Math.random() * (max - min + 1)) + min);
-      }, 75);
+        setDicePreviews(rollFaces());
+      }, 80);
       return () => window.clearInterval(id);
     }
   }, [lastEvent, revealed]);
@@ -302,14 +309,32 @@ export function FunModal({
               <label className="dice-rpg-field">
                 <span className="muted">Somador (+ / -)</span>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   className="input"
-                  min={-99}
-                  max={99}
-                  value={diceModifier}
+                  value={diceModifierInput}
+                  onFocus={(e) => {
+                    if (diceModifierInput === '0') setDiceModifierInput('');
+                    else e.target.select();
+                  }}
+                  onBlur={() => {
+                    if (diceModifierInput === '' || diceModifierInput === '-') {
+                      setDiceModifierInput('0');
+                    } else {
+                      setDiceModifierInput(String(diceModifier));
+                    }
+                  }}
                   onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setDiceModifier(Number.isFinite(v) ? Math.min(99, Math.max(-99, v)) : 0);
+                    const raw = e.target.value.replace(/[^0-9-]/g, '').replace(/(?!^)-/g, '');
+                    const cleaned = raw.replace(/^(-?)0+(?=\d)/, '$1');
+                    if (cleaned === '' || cleaned === '-') {
+                      setDiceModifierInput(cleaned);
+                      return;
+                    }
+                    const parsed = parseInt(cleaned, 10);
+                    if (Number.isFinite(parsed)) {
+                      setDiceModifierInput(String(Math.min(99, Math.max(-99, parsed))));
+                    }
                   }}
                 />
               </label>
@@ -318,26 +343,52 @@ export function FunModal({
             <div className="fun-result-box">
               {lastEvent?.kind === 'dice' ? (
                 <>
-                  <div className={`dice-cube ${isRollingDice ? 'rolling' : ''}`}>
-                    {isRollingDice ? dicePreview : lastEvent.result}
-                  </div>
-                  <span className="muted">
-                    {isRollingDice
-                      ? `${lastEvent.name} está rolando ${lastEvent.count}D${lastEvent.sides}${
-                          lastEvent.modifier > 0
-                            ? ` + ${lastEvent.modifier}`
-                            : lastEvent.modifier < 0
-                              ? ` - ${Math.abs(lastEvent.modifier)}`
-                              : ''
-                        }...`
-                      : `${lastEvent.name}: [${lastEvent.rolls.join(', ')}]${
-                          lastEvent.modifier > 0
-                            ? ` + ${lastEvent.modifier}`
-                            : lastEvent.modifier < 0
-                              ? ` - ${Math.abs(lastEvent.modifier)}`
-                              : ''
+                  <div className="dice-cubes-grid">
+                    {(isRollingDice
+                      ? Array.from({ length: lastEvent.count }, (_, i) => dicePreviews[i] ?? 1)
+                      : lastEvent.rolls
+                    ).map((val, idx) => (
+                      <div
+                        key={`${lastEvent.id}-${idx}`}
+                        className={`dice-cube ${lastEvent.count > 4 ? 'compact' : ''} ${
+                          isRollingDice ? 'rolling' : 'landed'
                         }`}
-                  </span>
+                        style={{ animationDelay: isRollingDice ? `${idx * 45}ms` : undefined }}
+                      >
+                        <span className="dice-cube-val">{val}</span>
+                        <span className="dice-cube-sides">D{lastEvent.sides}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {isRollingDice ? (
+                    <span className="muted">
+                      {lastEvent.name} está rolando {lastEvent.count}D{lastEvent.sides}
+                      {lastEvent.modifier > 0
+                        ? ` + ${lastEvent.modifier}`
+                        : lastEvent.modifier < 0
+                          ? ` - ${Math.abs(lastEvent.modifier)}`
+                          : ''}
+                      ...
+                    </span>
+                  ) : (
+                    <>
+                      <div className="dice-total-equation">
+                        <span>[{lastEvent.rolls.join(', ')}]</span>
+                        {lastEvent.modifier !== 0 && (
+                          <span>
+                            {lastEvent.modifier > 0
+                              ? ` + ${lastEvent.modifier}`
+                              : ` - ${Math.abs(lastEvent.modifier)}`}
+                          </span>
+                        )}
+                        <span> = </span>
+                        <strong className="dice-total-final">{lastEvent.result}</strong>
+                      </div>
+                      <span className="muted" style={{ fontSize: '0.78rem' }}>
+                        Rolado por {lastEvent.name}
+                      </span>
+                    </>
+                  )}
                 </>
               ) : (
                 <span className="muted">Escolha o dado, multiplicador e somador de RPG.</span>

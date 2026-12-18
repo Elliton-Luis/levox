@@ -28,6 +28,15 @@ export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+export function safeEqualHex(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
 export function loadStore(): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
@@ -63,15 +72,18 @@ export function saveStore(): void {
   }, 150);
 }
 
-export function createRoom(name?: string): { room: RoomRecord; ownerToken: string } {
+export function createRoom(name?: string, pin?: string): { room: RoomRecord; ownerToken: string } {
   const id = generateRoomId();
   const ownerToken = generateToken();
   const cleanName = (name ?? '').trim().slice(0, 60) || 'Sala Privada';
+  const cleanPin = (pin ?? '').trim().slice(0, 32);
 
   const room: RoomRecord = {
     id,
     name: cleanName,
     ownerTokenHash: hashToken(ownerToken),
+    ...(cleanPin ? { pinHash: hashToken(cleanPin) } : {}),
+    locked: false,
     requireApprovalEveryTime: false,
     approvedMembers: {},
     revokedMemberIds: [],

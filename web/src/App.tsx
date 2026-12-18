@@ -21,6 +21,7 @@ function getRoomIdFromPath(): string | null {
 
 function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
   const [roomTitle, setRoomTitle] = useState('');
+  const [roomPin, setRoomPin] = useState('');
   const [joinInput, setJoinInput] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +34,7 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
       const res = await fetch(apiUrl('/api/rooms'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: roomTitle }),
+        body: JSON.stringify({ name: roomTitle, pin: roomPin }),
       });
       if (!res.ok) throw new Error('Falha ao criar sala.');
       const data = (await res.json()) as { roomId: string; ownerToken: string };
@@ -75,6 +76,15 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
             onChange={(e) => setRoomTitle(e.target.value)}
             maxLength={60}
           />
+          <input
+            className="input"
+            type="password"
+            placeholder="PIN/Senha da sala (opcional)"
+            value={roomPin}
+            onChange={(e) => setRoomPin(e.target.value)}
+            maxLength={32}
+            autoComplete="new-password"
+          />
           {error && <p style={{ color: '#fca5a5', fontSize: '0.85rem' }}>{error}</p>}
           <button className="btn btn-primary" type="submit" disabled={creating}>
             <i className="bi bi-plus-circle-fill" />
@@ -97,6 +107,18 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
           </button>
         </form>
       </div>
+
+      <p className="landing-disclaimer">
+        <i className="bi bi-shield-check" />{' '}
+        <span>
+          <strong>Aviso de uso e responsabilidade:</strong> o Orbee apenas provê um meio livre,
+          seguro e leve para conversas entre pessoas. O propósito do projeto é garantir a
+          comunicação livre, e não a prática ou proliferação de crimes ou atos ilícitos. Tudo o
+          que for dito, compartilhado ou realizado durante uma chamada é de responsabilidade
+          exclusiva e pessoal de cada participante, não cabendo ao Orbee qualquer responsabilidade
+          sobre o conteúdo das reuniões.
+        </span>
+      </p>
     </div>
   );
 }
@@ -114,6 +136,7 @@ function RoomView({
 }) {
   const room = useRoom(roomId);
   const [name, setName] = useState(() => localStorage.getItem(NAME_STORAGE_KEY) || '');
+  const [pin, setPin] = useState('');
   const [startAudio, setStartAudio] = useState(true);
   const [startVideo, setStartVideo] = useState(false);
   const [meta, setMeta] = useState<{
@@ -121,7 +144,9 @@ function RoomView({
     exists: boolean;
     name: string;
     activeCount: number;
-  }>({ loaded: false, exists: true, name: 'Sala Privada', activeCount: 0 });
+    hasPin: boolean;
+    locked: boolean;
+  }>({ loaded: false, exists: true, name: 'Sala Privada', activeCount: 0, hasPin: false, locked: false });
 
   useEffect(() => {
     let cancelled = false;
@@ -130,13 +155,15 @@ function RoomView({
         if (!res.ok) return { exists: false };
         return res.json();
       })
-      .then((data: { exists: boolean; name?: string; activeCount?: number }) => {
+      .then((data: { exists: boolean; name?: string; activeCount?: number; hasPin?: boolean; locked?: boolean }) => {
         if (cancelled) return;
         setMeta({
           loaded: true,
           exists: Boolean(data.exists),
           name: data.name || 'Sala Privada',
           activeCount: data.activeCount || 0,
+          hasPin: Boolean(data.hasPin),
+          locked: Boolean(data.locked),
         });
       })
       .catch(() => {
@@ -157,6 +184,7 @@ function RoomView({
         myPeerId={room.myPeerId}
         isOwner={room.isOwner}
         requireApprovalEveryTime={room.requireApprovalEveryTime}
+        roomLocked={room.roomLocked}
         peers={room.peers}
         peerStates={room.peerStates}
         remoteStreams={room.remoteStreams}
@@ -172,6 +200,7 @@ function RoomView({
         videoEnabled={room.videoEnabled}
         screenEnabled={room.screenEnabled}
         myTag={room.myTag}
+        mySubtitle={room.mySubtitle}
         mySpeakingColor={room.mySpeakingColor}
         streamQuality={room.streamQuality}
         localAudioStream={room.localAudioStream}
@@ -181,6 +210,7 @@ function RoomView({
         onToggleVideo={() => void room.toggleVideo()}
         onToggleScreen={() => void room.toggleScreenShare()}
         onChangeTag={room.setMyTag}
+        onChangeSubtitle={room.setMySubtitle}
         onChangeSpeakingColor={room.setMySpeakingColor}
         onChangeStreamQuality={(q) => void room.updateStreamQuality(q)}
         onSendChat={room.sendChatMessage}
@@ -200,6 +230,7 @@ function RoomView({
         onSendReaction={room.sendReaction}
         onDecideJoin={room.decideJoinRequest}
         onToggleRequireApproval={room.toggleRequireApproval}
+        onToggleRoomLock={room.toggleRoomLock}
         onKickMember={room.kickMember}
         onRevokeMember={room.revokeMember}
         onLeave={room.leaveRoom}
@@ -245,12 +276,15 @@ function RoomView({
           e.preventDefault();
           const clean = name.trim() || 'Convidado';
           localStorage.setItem(NAME_STORAGE_KEY, clean);
-          void room.joinRoom(clean, startAudio, startVideo);
+          void room.joinRoom(clean, startAudio, startVideo, pin);
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h2>{meta.name}</h2>
-          <span className="badge">{meta.activeCount} na sala</span>
+          <span className="badge">
+            {meta.locked ? 'Trancada · ' : ''}
+            {meta.activeCount}/10 na sala
+          </span>
         </div>
         <p className="muted">Escolha seu nome e quais canais quer ligar ao entrar.</p>
 
@@ -262,6 +296,18 @@ function RoomView({
           maxLength={32}
           autoFocus
         />
+
+        {meta.hasPin && (
+          <input
+            className="input"
+            type="password"
+            placeholder="PIN da sala"
+            value={pin}
+            onChange={(e) => setPin(e.target.value)}
+            maxLength={32}
+            autoComplete="off"
+          />
+        )}
 
         <div className="toggle-row">
           <button

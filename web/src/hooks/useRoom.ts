@@ -79,6 +79,7 @@ export function useRoom(roomId: string) {
   const [waitingState, setWaitingState] = useState<WaitingState | null>(null);
   const [roomName, setRoomName] = useState('Sala Privada');
   const [requireApprovalEveryTime, setRequireApprovalEveryTime] = useState(false);
+  const [roomLocked, setRoomLocked] = useState(false);
 
   const [myPeerId, setMyPeerId] = useState('');
   const [isOwner, setIsOwner] = useState(false);
@@ -97,6 +98,7 @@ export function useRoom(roomId: string) {
   const [videoEnabled, setVideoEnabled] = useState(false);
   const [screenEnabled, setScreenEnabled] = useState(false);
   const [myTag, setMyTagState] = useState('');
+  const [mySubtitle, setMySubtitleState] = useState('');
   const [mySpeakingColor, setMySpeakingColorState] = useState(
     () => localStorage.getItem('orbee_speaking_color') || '#8fa8c8'
   );
@@ -598,7 +600,7 @@ export function useRoom(roomId: string) {
   }, []);
 
   const joinRoom = useCallback(
-    async (name: string, startAudio: boolean, startVideo: boolean) => {
+    async (name: string, startAudio: boolean, startVideo: boolean, pin?: string) => {
       setErrorMsg('');
       manualLeaveRef.current = false;
       rejectedRef.current = false;
@@ -630,6 +632,7 @@ export function useRoom(roomId: string) {
             name,
             ownerToken: getSavedOwnerToken(roomId),
             memberToken: getSavedMemberToken(roomId),
+            pin: pin || '',
             audioEnabled: audioEnabledRef.current,
             videoEnabled: videoEnabledRef.current,
           })
@@ -675,9 +678,14 @@ export function useRoom(roomId: string) {
           setMyPeerId(peerId);
           setIsOwner(Boolean(msg.isOwner));
 
-          const roomInfo = msg.room as { name: string; requireApprovalEveryTime: boolean };
+          const roomInfo = msg.room as {
+            name: string;
+            requireApprovalEveryTime: boolean;
+            locked?: boolean;
+          };
           setRoomName(roomInfo.name);
           setRequireApprovalEveryTime(roomInfo.requireApprovalEveryTime);
+          setRoomLocked(Boolean(roomInfo.locked));
 
           const initialPeers = (msg.peers as PeerInfo[]) || [];
           setPeers(initialPeers);
@@ -759,6 +767,13 @@ export function useRoom(roomId: string) {
           const peerId = msg.peerId as string;
           const tag = typeof msg.tag === 'string' ? msg.tag : '';
           setPeers((prev) => prev.map((p) => (p.peerId === peerId ? { ...p, tag } : p)));
+          return;
+        }
+
+        if (type === 'peer-subtitle') {
+          const peerId = msg.peerId as string;
+          const subtitle = typeof msg.subtitle === 'string' ? msg.subtitle : '';
+          setPeers((prev) => prev.map((p) => (p.peerId === peerId ? { ...p, subtitle } : p)));
           return;
         }
 
@@ -882,6 +897,7 @@ export function useRoom(roomId: string) {
 
         if (type === 'room-settings') {
           setRequireApprovalEveryTime(Boolean(msg.requireApprovalEveryTime));
+          setRoomLocked(Boolean(msg.locked));
         }
       };
 
@@ -921,6 +937,7 @@ export function useRoom(roomId: string) {
     setPolls([]);
     setJoinRequests([]);
     setMyTagState('');
+    setMySubtitleState('');
     setPhase('lobby');
   }, [closeAllPeers, stopAllLocalMedia]);
 
@@ -928,6 +945,15 @@ export function useRoom(roomId: string) {
     (tag: string) => {
       setMyTagState(tag);
       sendWs({ type: 'peer-tag', tag });
+    },
+    [sendWs]
+  );
+
+  const setMySubtitle = useCallback(
+    (subtitle: string) => {
+      const clean = subtitle.trim().slice(0, 60);
+      setMySubtitleState(clean);
+      sendWs({ type: 'peer-subtitle', subtitle: clean });
     },
     [sendWs]
   );
@@ -1065,9 +1091,16 @@ export function useRoom(roomId: string) {
 
   const toggleRequireApproval = useCallback(
     (next: boolean) => {
-      sendWs({ type: 'owner-settings', requireApprovalEveryTime: next });
+      sendWs({ type: 'owner-settings', requireApprovalEveryTime: next, locked: roomLocked });
     },
-    [sendWs]
+    [roomLocked, sendWs]
+  );
+
+  const toggleRoomLock = useCallback(
+    (next: boolean) => {
+      sendWs({ type: 'owner-settings', requireApprovalEveryTime, locked: next });
+    },
+    [requireApprovalEveryTime, sendWs]
   );
 
   const kickMember = useCallback(
@@ -1099,6 +1132,7 @@ export function useRoom(roomId: string) {
     roomName,
     requireApprovalEveryTime,
     myPeerId,
+    roomLocked,
     isOwner,
     peers,
     peerStates,
@@ -1113,6 +1147,7 @@ export function useRoom(roomId: string) {
     videoEnabled,
     screenEnabled,
     myTag,
+    mySubtitle,
     mySpeakingColor,
     polls,
     clock,
@@ -1127,6 +1162,7 @@ export function useRoom(roomId: string) {
     toggleScreenShare,
     updateStreamQuality,
     setMyTag,
+    setMySubtitle,
     setMySpeakingColor,
     createPoll,
     votePoll,
@@ -1145,6 +1181,7 @@ export function useRoom(roomId: string) {
     sendReaction,
     decideJoinRequest,
     toggleRequireApproval,
+    toggleRoomLock,
     kickMember,
     revokeMember,
   };

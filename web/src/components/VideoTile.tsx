@@ -8,6 +8,7 @@ interface VideoTileProps {
   isPinned?: boolean;
   onTogglePin?: () => void;
   tag?: string;
+  subtitle?: string;
   speakingColor?: string;
   tabHidden?: boolean;
   audioEnabled: boolean;
@@ -33,6 +34,7 @@ export function VideoTile({
   isPinned = false,
   onTogglePin,
   tag,
+  subtitle,
   speakingColor = '#8fa8c8',
   tabHidden = false,
   audioEnabled,
@@ -87,15 +89,12 @@ export function VideoTile({
   }, [screenAudioVolume, isLocal]);
 
   const activeColor = speakingColor || '#8fa8c8';
-  const tileStyle = isSpeaking
-    ? {
-        borderColor: activeColor,
-        boxShadow: `0 0 0 2px ${activeColor}, 0 0 16px ${activeColor}44`,
-      }
-    : undefined;
+  const tileStyle = {
+    '--speak-color': activeColor,
+  } as React.CSSProperties;
 
   return (
-    <div className="tile" style={tileStyle}>
+    <div className={`tile ${isSpeaking ? 'speaking' : ''}`} style={tileStyle}>
       {shouldRenderVideo ? (
         <video
           ref={videoRef}
@@ -128,13 +127,16 @@ export function VideoTile({
 
       <div className="tile-footer">
         <span className="tile-name">
-          <span>{isLocal ? `${name} (Você)` : name}</span>
-          {isOwner && <span className="badge badge-owner">Dono</span>}
-          {!audioEnabled && (
-            <span className="mic-off-pill" title="Microfone mutado">
-              <i className="bi bi-mic-mute-fill" />
-            </span>
-          )}
+          <span className="tile-name-row">
+            <span>{isLocal ? `${name} (Você)` : name}</span>
+            {isOwner && <span className="badge badge-owner">Dono</span>}
+            {!audioEnabled && (
+              <span className="mic-off-pill" title="Microfone mutado">
+                <i className="bi bi-mic-mute-fill" />
+              </span>
+            )}
+          </span>
+          {subtitle && <span className="tile-subtitle">{subtitle}</span>}
         </span>
       </div>
     </div>

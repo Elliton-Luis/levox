@@ -2,11 +2,13 @@ import crypto from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Server } from 'node:http';
+import { checkRateLimit, getClientIp, isOriginAllowed } from './rateLimit.js';
 import {
   generateShortId,
   generateToken,
   getRoom,
   hashToken,
+  safeEqualHex,
   updateRoom,
 } from './store.js';
 import type {
@@ -18,12 +20,16 @@ import type {
 } from './types.js';
 
 const activeRooms = new Map<string, ActiveRoom>();
+const MAX_PARTICIPANTS_PER_ROOM = 10;
+const MAX_PENDING_REQUESTS = 5;
 
 interface WsMeta {
   roomId?: string;
   peerId?: string;
   requestId?: string;
   isAlive: boolean;
+  msgCount: number;
+  msgResetAt: number;
 }
 
 const wsMetaMap = new WeakMap<WebSocket, WsMeta>();
@@ -94,6 +100,7 @@ function getPublicParticipants(active: ActiveRoom) {
     videoEnabled: p.videoEnabled,
     screenEnabled: p.screenEnabled,
     tag: p.tag || '',
+    subtitle: p.subtitle || '',
     speakingColor: p.speakingColor || '',
   }));
 }
@@ -221,6 +228,7 @@ function admitParticipant(
       id: room.id,
       name: room.name,
       requireApprovalEveryTime: room.requireApprovalEveryTime,
+      locked: Boolean(room.locked),
     },
     peers: existingPeers,
     chatHistory: active.chatHistory,
@@ -242,6 +250,7 @@ function admitParticipant(
         videoEnabled: participant.videoEnabled,
         screenEnabled: participant.screenEnabled,
         tag: participant.tag || '',
+        subtitle: participant.subtitle || '',
         speakingColor: participant.speakingColor || '',
       },
     },
@@ -378,7 +387,17 @@ function cleanupConnection(ws: WebSocket): void {
 }
 
 export function attachSignaling(server: Server): WebSocketServer {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    verifyClient: (info, done) => {
+      if (!isOriginAllowed(info.req)) {
+        done(false, 403, 'Origin not allowed');
+        return;
+      }
+      done(true);
+    },
+  });
 
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
@@ -395,8 +414,15 @@ export function attachSignaling(server: Server): WebSocketServer {
 
   wss.on('close', () => clearInterval(heartbeat));
 
-  wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
-    wsMetaMap.set(ws, { isAlive: true });
+  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`ws-conn:${ip}`, 25, 60_000)) {
+      send(ws, { type: 'error', code: 'RATE_LIMIT', message: 'Muitas conexões. Aguarde um momento.' });
+      ws.close(1008, 'Rate limit');
+      return;
+    }
+
+    wsMetaMap.set(ws, { isAlive: true, msgCount: 0, msgResetAt: Date.now() + 10_000 });
 
     ws.on('pong', () => {
       const meta = wsMetaMap.get(ws);
@@ -408,6 +434,19 @@ export function attachSignaling(server: Server): WebSocketServer {
     });
 
     ws.on('message', (rawData) => {
+      const meta = wsMetaMap.get(ws);
+      if (!meta) return;
+      const now = Date.now();
+      if (now > meta.msgResetAt) {
+        meta.msgCount = 0;
+        meta.msgResetAt = now + 10_000;
+      }
+      meta.msgCount += 1;
+      if (meta.msgCount > 80) {
+        send(ws, { type: 'error', code: 'RATE_LIMIT', message: 'Muitas mensagens em pouco tempo.' });
+        return;
+      }
+
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(rawData.toString('utf-8')) as Record<string, unknown>;
@@ -418,14 +457,12 @@ export function attachSignaling(server: Server): WebSocketServer {
       const type = msg.type;
       if (typeof type !== 'string') return;
 
-      const meta = wsMetaMap.get(ws);
-      if (!meta) return;
-
       if (type === 'join') {
         const roomId = typeof msg.roomId === 'string' ? msg.roomId.trim() : '';
         const name = (typeof msg.name === 'string' ? msg.name : 'Convidado').trim().slice(0, 32) || 'Convidado';
         const ownerToken = typeof msg.ownerToken === 'string' ? msg.ownerToken : '';
         const memberToken = typeof msg.memberToken === 'string' ? msg.memberToken : '';
+        const pin = typeof msg.pin === 'string' ? msg.pin.trim() : '';
         const audioEnabled = Boolean(msg.audioEnabled);
         const videoEnabled = Boolean(msg.videoEnabled);
 
@@ -437,8 +474,17 @@ export function attachSignaling(server: Server): WebSocketServer {
 
         const active = getOrCreateActiveRoom(roomId);
 
+        if (active.participants.size >= MAX_PARTICIPANTS_PER_ROOM) {
+          send(ws, {
+            type: 'join-denied',
+            reason: `Sala cheia (limite máximo de ${MAX_PARTICIPANTS_PER_ROOM} pessoas).`,
+          });
+          return;
+        }
+
         // 1. Check owner
-        const isOwner = ownerToken.length > 0 && hashToken(ownerToken) === room.ownerTokenHash;
+        const isOwner =
+          ownerToken.length > 0 && safeEqualHex(hashToken(ownerToken), room.ownerTokenHash);
         if (isOwner) {
           admitParticipant(room, active, ws, {
             name,
@@ -448,6 +494,26 @@ export function attachSignaling(server: Server): WebSocketServer {
             videoEnabled,
           });
           return;
+        }
+
+        if (room.locked) {
+          send(ws, {
+            type: 'join-denied',
+            reason: 'Esta sala está trancada pelo dono no momento.',
+          });
+          return;
+        }
+
+        if (room.pinHash) {
+          const pinOk = pin.length > 0 && safeEqualHex(hashToken(pin), room.pinHash);
+          if (!pinOk) {
+            send(ws, {
+              type: 'error',
+              code: 'PIN_INVALID',
+              message: 'PIN incorreto ou obrigatório para entrar nesta sala.',
+            });
+            return;
+          }
         }
 
         // 2. Check existing member token
@@ -473,6 +539,14 @@ export function attachSignaling(server: Server): WebSocketServer {
             memberToken: candidateToken,
             audioEnabled,
             videoEnabled,
+          });
+          return;
+        }
+
+        if (active.pendingRequests.size >= MAX_PENDING_REQUESTS) {
+          send(ws, {
+            type: 'join-denied',
+            reason: 'Fila de espera cheia. Tente novamente em instantes.',
           });
           return;
         }
@@ -564,6 +638,17 @@ export function attachSignaling(server: Server): WebSocketServer {
         const nextTag = typeof msg.tag === 'string' ? msg.tag.trim().slice(0, 48) : '';
         sender.tag = nextTag;
         broadcast(active, { type: 'peer-tag', peerId: sender.peerId, tag: nextTag }, sender.peerId);
+        return;
+      }
+
+      if (type === 'peer-subtitle') {
+        const nextSubtitle = typeof msg.subtitle === 'string' ? msg.subtitle.trim().slice(0, 60) : '';
+        sender.subtitle = nextSubtitle;
+        broadcast(
+          active,
+          { type: 'peer-subtitle', peerId: sender.peerId, subtitle: nextSubtitle },
+          sender.peerId
+        );
         return;
       }
 
@@ -787,6 +872,7 @@ export function attachSignaling(server: Server): WebSocketServer {
           width: typeof stroke.width === 'number' ? Math.min(20, Math.max(1, stroke.width)) : 3,
           text: typeof stroke.text === 'string' ? stroke.text.slice(0, 300) : undefined,
           groupId: typeof stroke.groupId === 'string' ? stroke.groupId.slice(0, 32) : undefined,
+          rotation: typeof stroke.rotation === 'number' && Number.isFinite(stroke.rotation) ? stroke.rotation : undefined,
           points: (stroke.points as Array<[number, number]>).slice(0, 2000),
         };
         active.boardStrokes.push(cleanStroke);
@@ -806,6 +892,7 @@ export function attachSignaling(server: Server): WebSocketServer {
           const updated = {
             ...existing,
             groupId: typeof s.groupId === 'string' && s.groupId ? s.groupId.slice(0, 32) : undefined,
+            rotation: typeof s.rotation === 'number' && Number.isFinite(s.rotation) ? s.rotation : undefined,
             points: (s.points as Array<[number, number]>).slice(0, 2000),
           };
           active.boardStrokes[idx] = updated;
@@ -844,12 +931,18 @@ export function attachSignaling(server: Server): WebSocketServer {
 
       if (type === 'owner-settings') {
         if (!sender.isOwner) return;
-        room.requireApprovalEveryTime = Boolean(msg.requireApprovalEveryTime);
+        if (typeof msg.requireApprovalEveryTime === 'boolean') {
+          room.requireApprovalEveryTime = msg.requireApprovalEveryTime;
+        }
+        if (typeof msg.locked === 'boolean') {
+          room.locked = msg.locked;
+        }
         updateRoom(room);
 
         broadcast(active, {
           type: 'room-settings',
           requireApprovalEveryTime: room.requireApprovalEveryTime,
+          locked: Boolean(room.locked),
         });
         return;
       }

@@ -957,6 +957,7 @@ export class RoomDurableObject extends DurableObject {
         width: typeof stroke.width === 'number' ? Math.min(20, Math.max(1, stroke.width)) : 3,
         text: typeof stroke.text === 'string' ? stroke.text.slice(0, 300) : undefined,
         groupId: typeof stroke.groupId === 'string' ? stroke.groupId.slice(0, 32) : undefined,
+        rotation: typeof stroke.rotation === 'number' && Number.isFinite(stroke.rotation) ? stroke.rotation : undefined,
         points: stroke.points.slice(0, 2000),
       };
       this.ctx.storage.sql.exec(
@@ -984,6 +985,7 @@ export class RoomDurableObject extends DurableObject {
           const updated = {
             ...existing,
             groupId: typeof s.groupId === 'string' && s.groupId ? s.groupId.slice(0, 32) : undefined,
+            rotation: typeof s.rotation === 'number' && Number.isFinite(s.rotation) ? s.rotation : undefined,
             points: s.points.slice(0, 2000),
           };
           this.ctx.storage.sql.exec(
