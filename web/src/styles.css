@@ -1305,6 +1305,50 @@ button {
   border-radius: 50%;
 }
 
+.color-wheel-input {
+  width: 26px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+  cursor: pointer;
+}
+
+.color-wheel-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-wheel-input::-webkit-color-swatch {
+  border: none;
+  border-radius: 50%;
+  opacity: 0.25;
+}
+
+.hue-slider {
+  width: 84px;
+  height: 8px;
+  border-radius: 999px;
+  appearance: none;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  cursor: pointer;
+}
+
+.hue-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #1c1e24;
+}
+
+.size-slider {
+  width: 78px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
 /* Coin & Dice Suspense Animations */
 .coin-disc {
   width: 78px;

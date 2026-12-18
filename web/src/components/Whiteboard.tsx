@@ -13,7 +13,7 @@ interface WhiteboardProps {
 }
 
 const TOOLS: Array<{ id: BoardTool; label: string; icon: string; activeIcon: string }> = [
-  { id: 'select', label: 'Mover', icon: 'bi-cursor', activeIcon: 'bi-cursor-fill' },
+  { id: 'select', label: 'Seleção', icon: 'bi-bounding-box', activeIcon: 'bi-bounding-box-circles' },
   { id: 'pen', label: 'Lápis', icon: 'bi-pencil', activeIcon: 'bi-pencil-fill' },
   { id: 'line', label: 'Linha', icon: 'bi-slash-lg', activeIcon: 'bi-slash-lg' },
   { id: 'arrow', label: 'Seta', icon: 'bi-arrow-up-right', activeIcon: 'bi-arrow-up-right' },
@@ -22,6 +22,20 @@ const TOOLS: Array<{ id: BoardTool; label: string; icon: string; activeIcon: str
   { id: 'text', label: 'Texto', icon: 'bi-fonts', activeIcon: 'bi-fonts' },
   { id: 'eraser', label: 'Borracha', icon: 'bi-eraser', activeIcon: 'bi-eraser-fill' },
 ];
+
+function hslToHex(h: number, s = 85, l = 58): string {
+  const sNorm = s / 100;
+  const lNorm = l / 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = sNorm * Math.min(lNorm, 1 - lNorm);
+  const f = (n: number) =>
+    lNorm - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const toHex = (x: number) =>
+    Math.round(x * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
+}
 
 function distToSegment(
   px: number,
@@ -44,7 +58,7 @@ function getStrokeBounds(stroke: BoardStroke, w: number, h: number) {
     return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   }
   if (stroke.tool === 'text' && stroke.text) {
-    const fontSize = Math.max(14, stroke.width * 4.5);
+    const fontSize = Math.max(14, stroke.width * 3.5);
     const x = stroke.points[0][0] * w;
     const y = stroke.points[0][1] * h;
     const estW = Math.max(24, stroke.text.length * fontSize * 0.58);
@@ -63,6 +77,13 @@ function getStrokeBounds(stroke: BoardStroke, w: number, h: number) {
     if (y > maxY) maxY = y;
   }
   return { minX, minY, maxX, maxY };
+}
+
+function boxesIntersect(
+  a: { minX: number; minY: number; maxX: number; maxY: number },
+  b: { minX: number; minY: number; maxX: number; maxY: number }
+): boolean {
+  return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
 }
 
 function hitTestStroke(
@@ -105,7 +126,6 @@ function hitTestStroke(
     return distToSegment(px, py, x1, y1, last[0] * w, last[1] * h) <= pad;
   }
 
-  // Freehand 'pen'
   for (let i = 0; i < stroke.points.length; i++) {
     const [x1, y1] = [stroke.points[i][0] * w, stroke.points[i][1] * h];
     if (i === stroke.points.length - 1) {
@@ -138,7 +158,7 @@ function drawStroke(
   const y0 = y0n * h;
 
   if (stroke.tool === 'text' && stroke.text) {
-    const fontSize = Math.max(14, stroke.width * 4.5);
+    const fontSize = Math.max(14, stroke.width * 3.5);
     ctx.font = `500 ${fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
     ctx.textBaseline = 'top';
     ctx.fillText(stroke.text, x0, y0);
@@ -227,38 +247,36 @@ export function Whiteboard({
   onClose,
 }: WhiteboardProps) {
   const defaultInk = theme === 'dark' ? '#f3f2ee' : '#1c1e24';
-  const palette = [
-    defaultInk,
-    '#3b82f6',
-    '#22c55e',
-    '#ef4444',
-    '#f59e0b',
-    '#a855f7',
-    '#06b6d4',
-    '#ec4899',
-    '#f97316',
-    '#84cc16',
-  ];
+  const palette = [defaultInk, '#3b82f6', '#22c55e', '#ef4444', '#f59e0b', '#a855f7'];
 
   const [tool, setTool] = useState<BoardTool>('pen');
+  const [hue, setHue] = useState(215);
   const [color, setColor] = useState('#3b82f6');
-  const [width, setWidth] = useState(3);
+  const [width, setWidth] = useState(4);
   const [multiSelect, setMultiSelect] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [textDraft, setTextDraft] = useState<{
     xNorm: number;
     yNorm: number;
     value: string;
+    openedAt: number;
   } | null>(null);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
   const activeStrokeRef = useRef<BoardStroke | null>(null);
   const dragStateRef = useRef<{
     startX: number;
     startY: number;
     originals: BoardStroke[];
     currentMoved: BoardStroke[];
+  } | null>(null);
+  const marqueeRef = useRef<{
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
   } | null>(null);
   const erasingRef = useRef(false);
 
@@ -298,6 +316,23 @@ export function Whiteboard({
     if (activeStrokeRef.current) {
       drawStroke(ctx, activeStrokeRef.current, cssW, cssH);
     }
+
+    if (marqueeRef.current) {
+      const m = marqueeRef.current;
+      const x = Math.min(m.startX, m.endX);
+      const y = Math.min(m.startY, m.endY);
+      const mw = Math.abs(m.endX - m.startX);
+      const mh = Math.abs(m.endY - m.startY);
+      ctx.save();
+      ctx.fillStyle = 'rgba(59, 130, 246, 0.12)';
+      ctx.strokeStyle = '#3b82f6';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.fillRect(x, y, mw, mh);
+      ctx.strokeRect(x, y, mw, mh);
+      ctx.restore();
+    }
+
     ctx.restore();
   }, [selectedIds, strokes]);
 
@@ -324,7 +359,6 @@ export function Whiteboard({
     redrawAll();
   }, [redrawAll]);
 
-  // Clear stale selection IDs if deleted externally
   useEffect(() => {
     const existing = new Set(strokes.map((s) => s.id));
     setSelectedIds((prev) => {
@@ -332,6 +366,13 @@ export function Whiteboard({
       return filtered.length === prev.length ? prev : filtered;
     });
   }, [strokes]);
+
+  useEffect(() => {
+    if (textDraft) {
+      const id = window.setTimeout(() => textInputRef.current?.focus(), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [textDraft?.openedAt]);
 
   const getNormPoint = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -369,7 +410,18 @@ export function Whiteboard({
     const { px, py, w, h } = getCssCoords(e);
 
     if (tool === 'text') {
-      setTextDraft({ xNorm: pt[0], yNorm: pt[1], value: '' });
+      e.preventDefault();
+      if (textDraft && textDraft.value.trim()) {
+        onAddStroke({
+          id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+          tool: 'text',
+          color,
+          width,
+          text: textDraft.value.trim().slice(0, 300),
+          points: [[textDraft.xNorm, textDraft.yNorm]],
+        });
+      }
+      setTextDraft({ xNorm: pt[0], yNorm: pt[1], value: '', openedAt: Date.now() });
       return;
     }
 
@@ -386,6 +438,8 @@ export function Whiteboard({
       const hit = findTopStrokeAt(px, py, w, h);
       if (!hit) {
         if (!e.shiftKey && !multiSelect) setSelectedIds([]);
+        marqueeRef.current = { startX: px, startY: py, endX: px, endY: py };
+        redrawAll();
         return;
       }
 
@@ -434,6 +488,14 @@ export function Whiteboard({
       return;
     }
 
+    if (tool === 'select' && marqueeRef.current) {
+      const { px, py } = getCssCoords(e);
+      marqueeRef.current.endX = px;
+      marqueeRef.current.endY = py;
+      redrawAll();
+      return;
+    }
+
     if (tool === 'select' && dragStateRef.current) {
       const pt = getNormPoint(e);
       const dx = pt[0] - dragStateRef.current.startX;
@@ -465,17 +527,44 @@ export function Whiteboard({
     redrawAll();
   };
 
-  const finishStroke = () => {
+  const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
     erasingRef.current = false;
 
+    if (marqueeRef.current) {
+      const m = marqueeRef.current;
+      marqueeRef.current = null;
+      const { w, h } = getCssCoords(e);
+      const box = {
+        minX: Math.min(m.startX, m.endX),
+        minY: Math.min(m.startY, m.endY),
+        maxX: Math.max(m.startX, m.endX),
+        maxY: Math.max(m.startY, m.endY),
+      };
+      if (box.maxX - box.minX > 4 || box.maxY - box.minY > 4) {
+        const hitIds = new Set<string>();
+        for (const s of strokes) {
+          if (boxesIntersect(box, getStrokeBounds(s, w, h))) {
+            for (const gid of expandWithGroup(s)) hitIds.add(gid);
+          }
+        }
+        setSelectedIds((prev) =>
+          e.shiftKey || multiSelect
+            ? Array.from(new Set([...prev, ...hitIds]))
+            : Array.from(hitIds)
+        );
+      }
+      redrawAll();
+      return;
+    }
+
     if (dragStateRef.current) {
-      const { startX, startY, originals, currentMoved } = dragStateRef.current;
+      const { originals, currentMoved } = dragStateRef.current;
       dragStateRef.current = null;
       const moved = currentMoved.some((s, i) => {
         const o = originals[i];
         return s.points[0]?.[0] !== o?.points[0]?.[0] || s.points[0]?.[1] !== o?.points[0]?.[1];
       });
-      if (moved && (startX !== 0 || startY !== 0 || currentMoved.length > 0)) {
+      if (moved) {
         onUpdateStrokes(currentMoved);
       }
       redrawAll();
@@ -529,8 +618,9 @@ export function Whiteboard({
 
     ctx.fillStyle = theme === 'dark' ? '#111216' : '#f6f4ef';
     ctx.fillRect(0, 0, out.width, out.height);
+    const dpr = window.devicePixelRatio || 1;
     for (const s of strokes) {
-      drawStroke(ctx, s, out.width / (window.devicePixelRatio || 1), out.height / (window.devicePixelRatio || 1));
+      drawStroke(ctx, s, out.width / dpr, out.height / dpr);
     }
 
     const downloadBlob = (blob: Blob | null, ext: string) => {
@@ -629,28 +719,44 @@ export function Whiteboard({
           ))}
           <input
             type="color"
-            className="color-picker-input"
+            className="color-wheel-input"
             value={color}
             onChange={(e) => {
               setColor(e.target.value);
               if (tool === 'eraser' || tool === 'select') setTool('pen');
             }}
-            title="Escolher qualquer cor"
-            aria-label="Cor personalizada"
+            title="Círculo cromático"
+            aria-label="Círculo cromático"
+          />
+          <input
+            type="range"
+            className="hue-slider"
+            min={0}
+            max={360}
+            value={hue}
+            title="Deslizar pelas cores"
+            onChange={(e) => {
+              const h = Number(e.target.value);
+              setHue(h);
+              setColor(hslToHex(h));
+              if (tool === 'eraser' || tool === 'select') setTool('pen');
+            }}
           />
         </div>
 
         <div className="board-group">
-          {[2, 4, 8].map((w) => (
-            <button
-              key={w}
-              type="button"
-              className={`btn btn-sm ${width === w ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setWidth(w)}
-            >
-              {w === 2 ? 'Fino' : w === 4 ? 'Médio' : 'Grosso'}
-            </button>
-          ))}
+          <span className="muted" style={{ fontSize: '0.76rem' }}>
+            {tool === 'text' ? `Letra ${Math.max(14, Math.round(width * 3.5))}px` : `Pincel ${width}px`}
+          </span>
+          <input
+            type="range"
+            className="size-slider"
+            min={1}
+            max={20}
+            value={width}
+            title="Tamanho do pincel e da letra"
+            onChange={(e) => setWidth(Number(e.target.value))}
+          />
         </div>
 
         <div className="board-group">
@@ -678,7 +784,7 @@ export function Whiteboard({
           className="board-canvas"
           style={{
             cursor:
-              tool === 'text' ? 'text' : tool === 'select' ? 'move' : 'crosshair',
+              tool === 'text' ? 'text' : tool === 'select' ? 'default' : 'crosshair',
           }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -688,14 +794,15 @@ export function Whiteboard({
 
         {textDraft && (
           <input
+            ref={textInputRef}
             className="board-text-input"
             style={{
-              left: `${Math.min(78, textDraft.xNorm * 100)}%`,
-              top: `${Math.min(86, textDraft.yNorm * 100)}%`,
+              left: `${Math.min(72, textDraft.xNorm * 100)}%`,
+              top: `${Math.min(82, textDraft.yNorm * 100)}%`,
               color,
+              fontSize: `${Math.max(14, Math.round(width * 3.5))}px`,
             }}
             placeholder="Digite e Enter..."
-            autoFocus
             value={textDraft.value}
             onChange={(e) =>
               setTextDraft((cur) => (cur ? { ...cur, value: e.target.value } : null))
@@ -708,7 +815,10 @@ export function Whiteboard({
                 setTextDraft(null);
               }
             }}
-            onBlur={commitText}
+            onBlur={() => {
+              if (Date.now() - textDraft.openedAt < 200) return;
+              commitText();
+            }}
           />
         )}
       </div>
