@@ -121,6 +121,7 @@ export function VideoTile({
           onClick={onTogglePin}
           title={isPinned ? 'Desafixar' : 'Fixar em destaque'}
         >
+          <i className={`bi ${isPinned ? 'bi-pin-angle-fill' : 'bi-pin-angle'}`} />{' '}
           {isPinned ? 'Fixado' : 'Fixar'}
         </button>
       )}
@@ -129,7 +130,11 @@ export function VideoTile({
         <span className="tile-name">
           <span>{isLocal ? `${name} (Você)` : name}</span>
           {isOwner && <span className="badge badge-owner">Dono</span>}
-          {!audioEnabled && <span className="mic-off-pill">Mudo</span>}
+          {!audioEnabled && (
+            <span className="mic-off-pill" title="Microfone mutado">
+              <i className="bi bi-mic-mute-fill" />
+            </span>
+          )}
         </span>
       </div>
     </div>

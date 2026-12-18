@@ -109,25 +109,25 @@ export function FunModal({
             className={`btn btn-sm ${tab === 'polls' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setTab('polls')}
           >
-            Enquetes ({polls.length}/3)
+            <i className={`bi ${tab === 'polls' ? 'bi-bar-chart-fill' : 'bi-bar-chart'}`} /> Enquetes ({polls.length}/3)
           </button>
           <button
             className={`btn btn-sm ${tab === 'wheel' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setTab('wheel')}
           >
-            Roleta
+            <i className={`bi ${tab === 'wheel' ? 'bi-vinyl-fill' : 'bi-vinyl'}`} /> Roleta
           </button>
           <button
             className={`btn btn-sm ${tab === 'dice' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setTab('dice')}
           >
-            Dados
+            <i className={`bi ${tab === 'dice' ? 'bi-dice-5-fill' : 'bi-dice-5'}`} /> Dados
           </button>
           <button
             className={`btn btn-sm ${tab === 'coin' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setTab('coin')}
           >
-            Moeda
+            <i className="bi bi-coin" /> Moeda
           </button>
         </div>
 

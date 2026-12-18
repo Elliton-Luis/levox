@@ -12,72 +12,16 @@ interface WhiteboardProps {
   onClose: () => void;
 }
 
-const TOOLS: Array<{ id: BoardTool; label: string }> = [
-  { id: 'select', label: 'Mover' },
-  { id: 'pen', label: 'Lápis' },
-  { id: 'line', label: 'Linha' },
-  { id: 'arrow', label: 'Seta' },
-  { id: 'rect', label: 'Retângulo' },
-  { id: 'circle', label: 'Círculo' },
-  { id: 'text', label: 'Texto' },
-  { id: 'eraser', label: 'Borracha' },
+const TOOLS: Array<{ id: BoardTool; label: string; icon: string; activeIcon: string }> = [
+  { id: 'select', label: 'Mover', icon: 'bi-cursor', activeIcon: 'bi-cursor-fill' },
+  { id: 'pen', label: 'Lápis', icon: 'bi-pencil', activeIcon: 'bi-pencil-fill' },
+  { id: 'line', label: 'Linha', icon: 'bi-slash-lg', activeIcon: 'bi-slash-lg' },
+  { id: 'arrow', label: 'Seta', icon: 'bi-arrow-up-right', activeIcon: 'bi-arrow-up-right' },
+  { id: 'rect', label: 'Retângulo', icon: 'bi-square', activeIcon: 'bi-square-fill' },
+  { id: 'circle', label: 'Círculo', icon: 'bi-circle', activeIcon: 'bi-circle-fill' },
+  { id: 'text', label: 'Texto', icon: 'bi-fonts', activeIcon: 'bi-fonts' },
+  { id: 'eraser', label: 'Borracha', icon: 'bi-eraser', activeIcon: 'bi-eraser-fill' },
 ];
-
-function ToolIcon({ tool }: { tool: BoardTool }) {
-  switch (tool) {
-    case 'select':
-      return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M5 3l14 9-6 2-3 6-5-17z" />
-        </svg>
-      );
-    case 'pen':
-      return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-        </svg>
-      );
-    case 'line':
-      return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <line x1="4" y1="20" x2="20" y2="4" />
-        </svg>
-      );
-    case 'arrow':
-      return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <line x1="5" y1="19" x2="19" y2="5" />
-          <polyline points="9 5 19 5 19 15" />
-        </svg>
-      );
-    case 'rect':
-      return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="4" y="4" width="16" height="16" rx="2" />
-        </svg>
-      );
-    case 'circle':
-      return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="12" cy="12" r="8" />
-        </svg>
-      );
-    case 'text':
-      return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <polyline points="4 7 4 4 20 4 20 7" />
-          <line x1="12" y1="4" x2="12" y2="20" />
-          <line x1="9" y1="20" x2="15" y2="20" />
-        </svg>
-      );
-    case 'eraser':
-      return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20" />
-        </svg>
-      );
-  }
-}
 
 function distToSegment(
   px: number,
@@ -627,7 +571,7 @@ export function Whiteboard({
                 setTextDraft(null);
               }}
             >
-              <ToolIcon tool={t.id} />
+              <i className={`bi ${tool === t.id ? t.activeIcon : t.icon}`} />
               <span className="tool-label-text">{t.label}</span>
             </button>
           ))}
@@ -641,16 +585,17 @@ export function Whiteboard({
               onClick={() => setMultiSelect((v) => !v)}
               title="Selecionar vários itens para travar juntos"
             >
-              Multi
+              <i className={`bi ${multiSelect ? 'bi-check-square-fill' : 'bi-check-square'}`} />
+              <span className="tool-label-text">Multi</span>
             </button>
             {selectedStrokes.length >= 2 && (
               <button type="button" className="btn btn-primary btn-sm" onClick={groupSelected}>
-                Travar juntos
+                <i className="bi bi-lock-fill" /> Travar juntos
               </button>
             )}
             {hasGroupSelected && (
               <button type="button" className="btn btn-secondary btn-sm" onClick={ungroupSelected}>
-                Destravar
+                <i className="bi bi-unlock" /> Destravar
               </button>
             )}
             {selectedIds.length > 0 && (
@@ -662,7 +607,7 @@ export function Whiteboard({
                   setSelectedIds([]);
                 }}
               >
-                Apagar ({selectedIds.length})
+                <i className="bi bi-trash-fill" /> ({selectedIds.length})
               </button>
             )}
           </div>
@@ -709,17 +654,20 @@ export function Whiteboard({
         </div>
 
         <div className="board-group">
-          <button className="btn btn-secondary btn-sm" onClick={onUndo}>
-            Desfazer
+          <button className="btn btn-secondary btn-sm" onClick={onUndo} title="Desfazer">
+            <i className="bi bi-arrow-counterclockwise" />
+            <span className="tool-label-text">Desfazer</span>
           </button>
-          <button className="btn btn-secondary btn-sm" onClick={onClear}>
-            Limpar
+          <button className="btn btn-secondary btn-sm" onClick={onClear} title="Limpar tudo">
+            <i className="bi bi-trash" />
+            <span className="tool-label-text">Limpar</span>
           </button>
-          <button className="btn btn-secondary btn-sm" onClick={handleExport}>
-            Exportar
+          <button className="btn btn-secondary btn-sm" onClick={handleExport} title="Exportar imagem">
+            <i className="bi bi-download" />
+            <span className="tool-label-text">Exportar</span>
           </button>
-          <button className="btn btn-danger btn-sm" onClick={onClose}>
-            Fechar
+          <button className="btn btn-danger btn-sm" onClick={onClose} title="Fechar quadro">
+            <i className="bi bi-x-lg" />
           </button>
         </div>
       </div>

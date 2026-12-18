@@ -77,6 +77,7 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
           />
           {error && <p style={{ color: '#fca5a5', fontSize: '0.85rem' }}>{error}</p>}
           <button className="btn btn-primary" type="submit" disabled={creating}>
+            <i className="bi bi-plus-circle-fill" />
             {creating ? 'Criando...' : 'Criar sala'}
           </button>
         </form>
@@ -91,6 +92,7 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
             onChange={(e) => setJoinInput(e.target.value)}
           />
           <button className="btn btn-secondary" type="submit">
+            <i className="bi bi-box-arrow-in-right" />
             Ir para a sala
           </button>
         </form>
@@ -267,6 +269,7 @@ function RoomView({
             className={`btn ${startAudio ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setStartAudio((v) => !v)}
           >
+            <i className={`bi ${startAudio ? 'bi-mic-fill' : 'bi-mic-mute'}`} />
             {startAudio ? 'Mic: Ligado' : 'Mic: Mudo'}
           </button>
           <button
@@ -274,6 +277,7 @@ function RoomView({
             className={`btn ${startVideo ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setStartVideo((v) => !v)}
           >
+            <i className={`bi ${startVideo ? 'bi-camera-video-fill' : 'bi-camera-video-off'}`} />
             {startVideo ? 'Câmera: Ligada' : 'Câmera: Off'}
           </button>
         </div>
@@ -283,6 +287,7 @@ function RoomView({
           type="submit"
           disabled={room.phase === 'connecting'}
         >
+          <i className="bi bi-telephone-fill" />
           {room.phase === 'connecting' ? 'Conectando...' : 'Entrar na chamada'}
         </button>
 
@@ -338,6 +343,7 @@ export function App() {
   return (
     <>
       <button className="btn btn-secondary btn-sm theme-corner" onClick={toggleTheme}>
+        <i className={`bi ${theme === 'dark' ? 'bi-sun' : 'bi-moon-fill'}`} />
         {theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
       </button>
       <HomeView onEnterRoom={navigateToRoom} />

@@ -343,11 +343,13 @@ export function CallRoom({
 
         <div className="header-right header-desktop-only">
           <button className="btn btn-secondary btn-sm" onClick={onToggleTheme}>
-            {theme === 'dark' ? 'Tema: Escuro' : 'Tema: Claro'}
+            <i className={`bi ${theme === 'dark' ? 'bi-moon-fill' : 'bi-sun-fill'}`} />
+            {theme === 'dark' ? 'Escuro' : 'Claro'}
           </button>
 
           <button className="btn btn-secondary btn-sm" onClick={copyInvite}>
-            {copied ? 'Link copiado!' : 'Copiar link'}
+            <i className={`bi ${copied ? 'bi-check2-all' : 'bi-link-45deg'}`} />
+            {copied ? 'Copiado!' : 'Copiar link'}
           </button>
         </div>
       </header>
@@ -387,8 +389,9 @@ export function CallRoom({
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={() => onControlClock('pause')}
+                title="Pausar"
               >
-                Pausar
+                <i className="bi bi-pause-fill" /> Pausar
               </button>
             </div>
           )}
@@ -709,8 +712,8 @@ export function CallRoom({
                     onChange={(e) => setChatInput(e.target.value)}
                     maxLength={2000}
                   />
-                  <button className="btn btn-primary btn-sm" type="submit">
-                    Enviar
+                  <button className="btn btn-primary btn-sm" type="submit" title="Enviar">
+                    <i className="bi bi-send-fill" />
                   </button>
                 </form>
               </>
@@ -798,28 +801,32 @@ export function CallRoom({
           className={`ctrl-btn ${audioEnabled ? 'active' : 'off'}`}
           onClick={() => onToggleAudio()}
         >
-          {audioEnabled ? 'Mic ligado' : 'Mic mutado'}
+          <i className={`bi ${audioEnabled ? 'bi-mic-fill' : 'bi-mic-mute'}`} />
+          <span>{audioEnabled ? 'Mic ligado' : 'Mic mutado'}</span>
         </button>
 
         <button
           className={`ctrl-btn ${videoEnabled ? 'active' : 'off'}`}
           onClick={onToggleVideo}
         >
-          {videoEnabled ? 'Câmera ligada' : 'Câmera off'}
+          <i className={`bi ${videoEnabled ? 'bi-camera-video-fill' : 'bi-camera-video-off'}`} />
+          <span>{videoEnabled ? 'Câmera ligada' : 'Câmera off'}</span>
         </button>
 
         <button
           className={`ctrl-btn desktop-only ${screenEnabled ? 'active' : ''}`}
           onClick={onToggleScreen}
         >
-          {screenEnabled ? 'Parar tela' : 'Compartilhar tela'}
+          <i className={`bi ${screenEnabled ? 'bi-display-fill' : 'bi-display'}`} />
+          <span>{screenEnabled ? 'Parar tela' : 'Compartilhar tela'}</span>
         </button>
 
         <button
           className={`ctrl-btn desktop-only ${sidebar === 'chat' ? 'active' : ''}`}
           onClick={() => setSidebar((s) => (s === 'chat' ? 'none' : 'chat'))}
         >
-          Chat
+          <i className={`bi ${sidebar === 'chat' ? 'bi-chat-dots-fill' : 'bi-chat-dots'}`} />
+          <span>Chat</span>
           {unreadCount > 0 && <span className="unread-dot">{unreadCount}</span>}
         </button>
 
@@ -828,7 +835,8 @@ export function CallRoom({
             className={`ctrl-btn ${moreMenuOpen || boardOpen || myTag || polls.length > 0 ? 'active' : ''}`}
             onClick={() => setMoreMenuOpen((v) => !v)}
           >
-            Mais
+            <i className={`bi ${moreMenuOpen ? 'bi-grid-fill' : 'bi-grid'}`} />
+            <span>Mais</span>
             {polls.length > 0 && <span className="unread-dot">{polls.length}</span>}
           </button>
 
@@ -855,15 +863,17 @@ export function CallRoom({
                     setMoreMenuOpen(false);
                   }}
                 >
+                  <i className={`bi ${boardOpen ? 'bi-easel-fill' : 'bi-easel'}`} />
                   {boardOpen ? 'Fechar quadro' : 'Quadro branco'}
                 </button>
                 <button
-                  className="btn btn-secondary btn-sm"
+                  className={`btn btn-sm ${funOpen || polls.length > 0 ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => {
                     setFunOpen(true);
                     setMoreMenuOpen(false);
                   }}
                 >
+                  <i className={`bi ${funOpen || polls.length > 0 ? 'bi-bar-chart-fill' : 'bi-bar-chart'}`} />
                   Enquetes & Sorteios {polls.length > 0 ? `(${polls.length})` : ''}
                 </button>
                 <button
@@ -873,6 +883,7 @@ export function CallRoom({
                     setMoreMenuOpen(false);
                   }}
                 >
+                  <i className={`bi ${clock.running ? 'bi-stopwatch-fill' : 'bi-stopwatch'}`} />
                   Cronômetro & Timer
                 </button>
                 <button
@@ -882,15 +893,17 @@ export function CallRoom({
                     setMoreMenuOpen(false);
                   }}
                 >
+                  <i className={`bi ${myTag ? 'bi-tag-fill' : 'bi-tag'}`} />
                   {myTag ? `Tag: ${myTag}` : 'Tags de status'}
                 </button>
                 <button
-                  className="btn btn-secondary btn-sm"
+                  className={`btn btn-sm ${audioPrefsOpen ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => {
                     setAudioPrefsOpen(true);
                     setMoreMenuOpen(false);
                   }}
                 >
+                  <i className={`bi ${audioPrefsOpen ? 'bi-volume-up-fill' : 'bi-sliders'}`} />
                   Áudio, Borda & Qualidade
                 </button>
                 <button
@@ -900,6 +913,7 @@ export function CallRoom({
                     setMoreMenuOpen(false);
                   }}
                 >
+                  <i className={`bi ${sidebar === 'people' ? 'bi-people-fill' : 'bi-people'}`} />
                   Pessoas & Áudio ({totalCount})
                 </button>
               </div>
@@ -908,7 +922,8 @@ export function CallRoom({
         </div>
 
         <button className="ctrl-btn desktop-only leave" onClick={onLeave}>
-          Sair
+          <i className="bi bi-telephone-x-fill" />
+          <span>Sair</span>
         </button>
 
         <button
@@ -916,7 +931,8 @@ export function CallRoom({
           onClick={() => setMobileMenuOpen((v) => !v)}
           aria-label="Abrir menu"
         >
-          ☰ Menu
+          <i className={`bi ${mobileMenuOpen ? 'bi-grid-fill' : 'bi-list'}`} />
+          <span>Menu</span>
           {(unreadCount > 0 || polls.length > 0) && (
             <span className="unread-dot">{unreadCount + polls.length}</span>
           )}
@@ -950,16 +966,18 @@ export function CallRoom({
             </div>
 
             <button className="btn btn-secondary" onClick={() => void copyInvite()}>
+              <i className={`bi ${copied ? 'bi-check2-all' : 'bi-link-45deg'}`} />
               {copied ? 'Link copiado!' : 'Copiar link da sala'}
             </button>
 
             <button
-              className="btn btn-secondary"
+              className={`btn ${sidebar === 'chat' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => {
                 setSidebar((s) => (s === 'chat' ? 'none' : 'chat'));
                 setMobileMenuOpen(false);
               }}
             >
+              <i className={`bi ${sidebar === 'chat' ? 'bi-chat-dots-fill' : 'bi-chat-dots'}`} />
               Chat {unreadCount > 0 ? `(${unreadCount} novas)` : ''}
             </button>
 
@@ -970,16 +988,18 @@ export function CallRoom({
                 setMobileMenuOpen(false);
               }}
             >
+              <i className={`bi ${boardOpen ? 'bi-easel-fill' : 'bi-easel'}`} />
               {boardOpen ? 'Fechar quadro branco' : 'Abrir quadro branco'}
             </button>
 
             <button
-              className="btn btn-secondary"
+              className={`btn ${funOpen || polls.length > 0 ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => {
                 setFunOpen(true);
                 setMobileMenuOpen(false);
               }}
             >
+              <i className={`bi ${funOpen || polls.length > 0 ? 'bi-bar-chart-fill' : 'bi-bar-chart'}`} />
               Enquetes & Sorteios {polls.length > 0 ? `(${polls.length})` : ''}
             </button>
 
@@ -990,6 +1010,7 @@ export function CallRoom({
                 setMobileMenuOpen(false);
               }}
             >
+              <i className={`bi ${clock.running ? 'bi-stopwatch-fill' : 'bi-stopwatch'}`} />
               Cronômetro & Timer
             </button>
 
@@ -1000,6 +1021,7 @@ export function CallRoom({
                 setMobileMenuOpen(false);
               }}
             >
+              <i className={`bi ${myTag ? 'bi-tag-fill' : 'bi-tag'}`} />
               {myTag ? `Tag: ${myTag}` : 'Escolher tag de status'}
             </button>
 
@@ -1010,16 +1032,18 @@ export function CallRoom({
                 setMobileMenuOpen(false);
               }}
             >
+              <i className="bi bi-sliders" />
               Áudio, Borda & Qualidade
             </button>
 
             <button
-              className="btn btn-secondary"
+              className={`btn ${sidebar === 'people' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => {
                 setSidebar((s) => (s === 'people' ? 'none' : 'people'));
                 setMobileMenuOpen(false);
               }}
             >
+              <i className={`bi ${sidebar === 'people' ? 'bi-people-fill' : 'bi-people'}`} />
               Pessoas & Áudio ({totalCount})
             </button>
 
@@ -1031,11 +1055,13 @@ export function CallRoom({
                   setMobileMenuOpen(false);
                 }}
               >
+                <i className={`bi ${screenEnabled ? 'bi-display-fill' : 'bi-display'}`} />
                 {screenEnabled ? 'Parar compartilhamento de tela' : 'Compartilhar tela'}
               </button>
             )}
 
             <button className="btn btn-secondary" onClick={onToggleTheme}>
+              <i className={`bi ${theme === 'dark' ? 'bi-sun' : 'bi-moon-fill'}`} />
               {theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
             </button>
 
@@ -1046,6 +1072,7 @@ export function CallRoom({
                 onLeave();
               }}
             >
+              <i className="bi bi-telephone-x-fill" />
               Sair da chamada
             </button>
           </div>

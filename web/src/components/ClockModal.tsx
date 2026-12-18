@@ -58,13 +58,13 @@ export function ClockModal({
             className={`btn btn-sm ${clock.mode === 'stopwatch' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => onControl('set-mode', { mode: 'stopwatch' })}
           >
-            Cronômetro
+            <i className={`bi ${clock.mode === 'stopwatch' ? 'bi-stopwatch-fill' : 'bi-stopwatch'}`} /> Cronômetro
           </button>
           <button
             className={`btn btn-sm ${clock.mode === 'timer' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => onControl('set-mode', { mode: 'timer' })}
           >
-            Timer
+            <i className={`bi ${clock.mode === 'timer' ? 'bi-hourglass-split' : 'bi-hourglass'}`} /> Timer
           </button>
         </div>
 
