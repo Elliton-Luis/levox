@@ -48,12 +48,15 @@ export interface PendingJoinRequest {
   createdAt: number;
 }
 
+export type BoardTool = 'pen' | 'eraser' | 'rect' | 'circle' | 'line' | 'arrow' | 'text';
+
 export interface BoardStroke {
   id: string;
   peerId: string;
-  tool: 'pen' | 'eraser';
+  tool: BoardTool;
   color: string;
   width: number;
+  text?: string;
   points: Array<[number, number]>;
 }
 

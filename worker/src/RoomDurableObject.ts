@@ -754,12 +754,18 @@ export class RoomDurableObject extends DurableObject {
     if (type === 'board-stroke') {
       const stroke = msg.stroke as Record<string, unknown> | undefined;
       if (!stroke || typeof stroke.id !== 'string' || !Array.isArray(stroke.points)) return;
+      const allowedTools = ['pen', 'eraser', 'rect', 'circle', 'line', 'arrow', 'text'];
+      const tool =
+        typeof stroke.tool === 'string' && allowedTools.includes(stroke.tool)
+          ? stroke.tool
+          : 'pen';
       const cleanStroke = {
         id: stroke.id.slice(0, 32),
         peerId: att.peerId,
-        tool: stroke.tool === 'eraser' ? 'eraser' : 'pen',
-        color: typeof stroke.color === 'string' ? stroke.color.slice(0, 20) : '#8fa8c8',
+        tool,
+        color: typeof stroke.color === 'string' ? stroke.color.slice(0, 20) : '#3b82f6',
         width: typeof stroke.width === 'number' ? Math.min(20, Math.max(1, stroke.width)) : 3,
+        text: typeof stroke.text === 'string' ? stroke.text.slice(0, 300) : undefined,
         points: stroke.points.slice(0, 2000),
       };
       this.ctx.storage.sql.exec(

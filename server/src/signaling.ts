@@ -645,12 +645,19 @@ export function attachSignaling(server: Server): WebSocketServer {
       if (type === 'board-stroke') {
         const stroke = msg.stroke as Record<string, unknown> | undefined;
         if (!stroke || typeof stroke.id !== 'string' || !Array.isArray(stroke.points)) return;
+        const allowedTools = ['pen', 'eraser', 'rect', 'circle', 'line', 'arrow', 'text'] as const;
+        const tool =
+          typeof stroke.tool === 'string' &&
+          (allowedTools as readonly string[]).includes(stroke.tool)
+            ? (stroke.tool as (typeof allowedTools)[number])
+            : 'pen';
         const cleanStroke = {
           id: stroke.id.slice(0, 32),
           peerId: sender.peerId,
-          tool: stroke.tool === 'eraser' ? ('eraser' as const) : ('pen' as const),
-          color: typeof stroke.color === 'string' ? stroke.color.slice(0, 20) : '#8fa8c8',
+          tool,
+          color: typeof stroke.color === 'string' ? stroke.color.slice(0, 20) : '#3b82f6',
           width: typeof stroke.width === 'number' ? Math.min(20, Math.max(1, stroke.width)) : 3,
+          text: typeof stroke.text === 'string' ? stroke.text.slice(0, 300) : undefined,
           points: (stroke.points as Array<[number, number]>).slice(0, 2000),
         };
         active.boardStrokes.push(cleanStroke);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BoardStroke } from '../types';
+import type { BoardStroke, BoardTool } from '../types';
 
 interface WhiteboardProps {
   theme: 'dark' | 'light';
@@ -9,6 +9,16 @@ interface WhiteboardProps {
   onClear: () => void;
   onClose: () => void;
 }
+
+const TOOLS: Array<{ id: BoardTool; label: string }> = [
+  { id: 'pen', label: 'Lápis' },
+  { id: 'line', label: 'Linha' },
+  { id: 'arrow', label: 'Seta' },
+  { id: 'rect', label: 'Retângulo' },
+  { id: 'circle', label: 'Círculo' },
+  { id: 'text', label: 'Texto' },
+  { id: 'eraser', label: 'Borracha' },
+];
 
 function drawStroke(
   ctx: CanvasRenderingContext2D,
@@ -30,14 +40,83 @@ function drawStroke(
   } else {
     ctx.globalCompositeOperation = 'source-over';
     ctx.strokeStyle = stroke.color;
+    ctx.fillStyle = stroke.color;
   }
 
-  ctx.beginPath();
-  const [x0, y0] = stroke.points[0];
-  ctx.moveTo(x0 * w, y0 * h);
+  const [x0n, y0n] = stroke.points[0];
+  const x0 = x0n * w;
+  const y0 = y0n * h;
 
+  if (stroke.tool === 'text' && stroke.text) {
+    const fontSize = Math.max(14, stroke.width * 4.5);
+    ctx.font = `500 ${fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textBaseline = 'top';
+    ctx.fillText(stroke.text, x0, y0);
+    ctx.restore();
+    return;
+  }
+
+  if (stroke.tool === 'rect' && stroke.points.length >= 2) {
+    const [x1n, y1n] = stroke.points[stroke.points.length - 1];
+    ctx.strokeRect(x0, y0, x1n * w - x0, y1n * h - y0);
+    ctx.restore();
+    return;
+  }
+
+  if (stroke.tool === 'circle' && stroke.points.length >= 2) {
+    const [x1n, y1n] = stroke.points[stroke.points.length - 1];
+    const x1 = x1n * w;
+    const y1 = y1n * h;
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const rx = Math.abs(x1 - x0) / 2;
+    const ry = Math.abs(y1 - y0) / 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (stroke.tool === 'line' && stroke.points.length >= 2) {
+    const [x1n, y1n] = stroke.points[stroke.points.length - 1];
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1n * w, y1n * h);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (stroke.tool === 'arrow' && stroke.points.length >= 2) {
+    const [x1n, y1n] = stroke.points[stroke.points.length - 1];
+    const x1 = x1n * w;
+    const y1 = y1n * h;
+    const angle = Math.atan2(y1 - y0, x1 - x0);
+    const headLen = Math.max(10, stroke.width * 3.2);
+
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(
+      x1 - headLen * Math.cos(angle - Math.PI / 6),
+      y1 - headLen * Math.sin(angle - Math.PI / 6)
+    );
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(
+      x1 - headLen * Math.cos(angle + Math.PI / 6),
+      y1 - headLen * Math.sin(angle + Math.PI / 6)
+    );
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // Freehand 'pen' or 'eraser'
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
   if (stroke.points.length === 1) {
-    ctx.lineTo(x0 * w + 0.01, y0 * h + 0.01);
+    ctx.lineTo(x0 + 0.01, y0 + 0.01);
   } else {
     for (let i = 1; i < stroke.points.length; i++) {
       const [x, y] = stroke.points[i];
@@ -57,11 +136,24 @@ export function Whiteboard({
   onClose,
 }: WhiteboardProps) {
   const defaultInk = theme === 'dark' ? '#f3f2ee' : '#1c1e24';
-  const palette = [defaultInk, '#8fa8c8', '#8ab89d', '#d98a8a', '#d8be89'];
+  const palette = [
+    defaultInk,
+    '#3b82f6',
+    '#22c55e',
+    '#ef4444',
+    '#f59e0b',
+    '#a855f7',
+    '#06b6d4',
+  ];
 
-  const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
-  const [color, setColor] = useState(palette[1]);
+  const [tool, setTool] = useState<BoardTool>('pen');
+  const [color, setColor] = useState('#3b82f6');
   const [width, setWidth] = useState(3);
+  const [textDraft, setTextDraft] = useState<{
+    xNorm: number;
+    yNorm: number;
+    value: string;
+  } | null>(null);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -121,8 +213,12 @@ export function Whiteboard({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
     const pt = getNormPoint(e);
+    if (tool === 'text') {
+      setTextDraft({ xNorm: pt[0], yNorm: pt[1], value: '' });
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
     activeStrokeRef.current = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       tool,
@@ -137,6 +233,13 @@ export function Whiteboard({
     const cur = activeStrokeRef.current;
     if (!cur) return;
     const pt = getNormPoint(e);
+
+    if (cur.tool === 'rect' || cur.tool === 'circle' || cur.tool === 'line' || cur.tool === 'arrow') {
+      cur.points = [cur.points[0], pt];
+      redrawAll();
+      return;
+    }
+
     const last = cur.points[cur.points.length - 1];
     if (last && Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 0.002) return;
     cur.points.push(pt);
@@ -150,22 +253,75 @@ export function Whiteboard({
     onAddStroke(cur);
   };
 
+  const commitText = () => {
+    if (!textDraft) return;
+    const clean = textDraft.value.trim();
+    if (clean) {
+      onAddStroke({
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        tool: 'text',
+        color,
+        width,
+        text: clean.slice(0, 300),
+        points: [[textDraft.xNorm, textDraft.yNorm]],
+      });
+    }
+    setTextDraft(null);
+  };
+
+  const handleExport = () => {
+    const src = canvasRef.current;
+    if (!src) return;
+    const out = document.createElement('canvas');
+    out.width = src.width;
+    out.height = src.height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = theme === 'dark' ? '#111216' : '#f6f4ef';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(src, 0, 0);
+
+    const downloadBlob = (blob: Blob | null, ext: string) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `orbee-quadro-${Date.now()}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    out.toBlob(
+      (blob) => {
+        if (blob && blob.type === 'image/webp') {
+          downloadBlob(blob, 'webp');
+        } else {
+          out.toBlob((pngBlob) => downloadBlob(pngBlob, 'png'), 'image/png');
+        }
+      },
+      'image/webp',
+      0.9
+    );
+  };
+
   return (
     <div className="board-shell">
       <div className="board-toolbar">
         <div className="board-group">
-          <button
-            className={`btn btn-sm ${tool === 'pen' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setTool('pen')}
-          >
-            Lápis
-          </button>
-          <button
-            className={`btn btn-sm ${tool === 'eraser' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setTool('eraser')}
-          >
-            Borracha
-          </button>
+          {TOOLS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`btn btn-sm ${tool === t.id ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                setTool(t.id);
+                setTextDraft(null);
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
         <div className="board-group">
@@ -173,11 +329,11 @@ export function Whiteboard({
             <button
               key={c}
               type="button"
-              className={`color-dot ${color === c && tool === 'pen' ? 'selected' : ''}`}
+              className={`color-dot ${color === c && tool !== 'eraser' ? 'selected' : ''}`}
               style={{ backgroundColor: c }}
               onClick={() => {
                 setColor(c);
-                setTool('pen');
+                if (tool === 'eraser') setTool('pen');
               }}
               aria-label={`Cor ${c}`}
             />
@@ -204,6 +360,9 @@ export function Whiteboard({
           <button className="btn btn-secondary btn-sm" onClick={onClear}>
             Limpar
           </button>
+          <button className="btn btn-secondary btn-sm" onClick={handleExport}>
+            Exportar
+          </button>
           <button className="btn btn-danger btn-sm" onClick={onClose}>
             Fechar
           </button>
@@ -214,11 +373,38 @@ export function Whiteboard({
         <canvas
           ref={canvasRef}
           className="board-canvas"
+          style={{ cursor: tool === 'text' ? 'text' : 'crosshair' }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishStroke}
           onPointerCancel={finishStroke}
         />
+
+        {textDraft && (
+          <input
+            className="board-text-input"
+            style={{
+              left: `${Math.min(78, textDraft.xNorm * 100)}%`,
+              top: `${Math.min(86, textDraft.yNorm * 100)}%`,
+              color,
+            }}
+            placeholder="Digite e Enter..."
+            autoFocus
+            value={textDraft.value}
+            onChange={(e) =>
+              setTextDraft((cur) => (cur ? { ...cur, value: e.target.value } : null))
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitText();
+              } else if (e.key === 'Escape') {
+                setTextDraft(null);
+              }
+            }}
+            onBlur={commitText}
+          />
+        )}
       </div>
     </div>
   );

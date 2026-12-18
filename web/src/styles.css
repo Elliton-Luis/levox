@@ -802,6 +802,21 @@ button {
   cursor: crosshair;
 }
 
+.board-text-input {
+  position: absolute;
+  min-width: 160px;
+  max-width: 280px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--primary);
+  background: var(--surface);
+  font-size: 0.95rem;
+  font-weight: 500;
+  outline: none;
+  z-index: 6;
+  box-shadow: var(--shadow-soft);
+}
+
 /* Status Tags */
 .tile-tag {
   position: absolute;
