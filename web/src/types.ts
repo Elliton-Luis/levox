@@ -128,7 +128,8 @@ export type BoardTool =
   | 'circle'
   | 'line'
   | 'arrow'
-  | 'text';
+  | 'text'
+  | 'stickman';
 
 export interface BoardStroke {
   id: string;
@@ -165,7 +166,10 @@ export type FunEvent =
       peerId: string;
       name: string;
       kind: 'dice';
+      count: number;
       sides: number;
+      modifier: number;
+      rolls: number[];
       result: number;
       timestamp: number;
     }

@@ -848,7 +848,14 @@ export class RoomDurableObject extends DurableObject {
         const allowed = [4, 6, 8, 10, 12, 20, 100];
         const rawSides = Number(msg.sides);
         const sides = allowed.includes(rawSides) ? rawSides : 6;
-        const result = (randBytes % sides) + 1;
+        const count = Math.min(20, Math.max(1, Math.round(Number(msg.count) || 1)));
+        const rawMod = Number(msg.modifier);
+        const modifier = Number.isFinite(rawMod)
+          ? Math.min(99, Math.max(-99, Math.round(rawMod)))
+          : 0;
+        const rollBytes = crypto.getRandomValues(new Uint32Array(count));
+        const rolls = Array.from(rollBytes, (v) => (v % sides) + 1);
+        const result = rolls.reduce((sum, r) => sum + r, 0) + modifier;
         this.broadcast({
           type: 'fun-event',
           event: {
@@ -856,7 +863,10 @@ export class RoomDurableObject extends DurableObject {
             peerId: att.peerId,
             name: att.name,
             kind: 'dice',
+            count,
             sides,
+            modifier,
+            rolls,
             result,
             timestamp: Date.now(),
           },
@@ -934,7 +944,7 @@ export class RoomDurableObject extends DurableObject {
     if (type === 'board-stroke') {
       const stroke = msg.stroke as Record<string, unknown> | undefined;
       if (!stroke || typeof stroke.id !== 'string' || !Array.isArray(stroke.points)) return;
-      const allowedTools = ['pen', 'eraser', 'rect', 'circle', 'line', 'arrow', 'text'];
+      const allowedTools = ['pen', 'eraser', 'rect', 'circle', 'line', 'arrow', 'text', 'stickman'];
       const tool =
         typeof stroke.tool === 'string' && allowedTools.includes(stroke.tool)
           ? stroke.tool

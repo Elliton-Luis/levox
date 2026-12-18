@@ -20,8 +20,11 @@ const TOOLS: Array<{ id: BoardTool; label: string; icon: string; activeIcon: str
   { id: 'rect', label: 'Retângulo', icon: 'bi-square', activeIcon: 'bi-square-fill' },
   { id: 'circle', label: 'Círculo', icon: 'bi-circle', activeIcon: 'bi-circle-fill' },
   { id: 'text', label: 'Texto', icon: 'bi-fonts', activeIcon: 'bi-fonts' },
+  { id: 'stickman', label: 'Boneco', icon: 'bi-person', activeIcon: 'bi-person-fill' },
   { id: 'eraser', label: 'Borracha', icon: 'bi-eraser', activeIcon: 'bi-eraser-fill' },
 ];
+
+const STICKMAN_POSES = ['wave', 'cheer', 'run', 'jump', 'shrug'] as const;
 
 function hslToHex(h: number, s = 85, l = 58): string {
   const sNorm = s / 100;
@@ -96,7 +99,7 @@ function hitTestStroke(
   if (stroke.points.length === 0) return false;
   const pad = Math.max(10, stroke.width * 2);
 
-  if (stroke.tool === 'text') {
+  if (stroke.tool === 'text' || stroke.tool === 'stickman') {
     const b = getStrokeBounds(stroke, w, h);
     return px >= b.minX - 6 && px <= b.maxX + 6 && py >= b.minY - 6 && py <= b.maxY + 6;
   }
@@ -156,6 +159,91 @@ function drawStroke(
   const [x0n, y0n] = stroke.points[0];
   const x0 = x0n * w;
   const y0 = y0n * h;
+
+  if (stroke.tool === 'stickman' && stroke.points.length >= 2) {
+    const [x1n, y1n] = stroke.points[stroke.points.length - 1];
+    const x1 = x1n * w;
+    const y1 = y1n * h;
+    const left = Math.min(x0, x1);
+    const top = Math.min(y0, y1);
+    const bw = Math.max(24, Math.abs(x1 - x0));
+    const bh = Math.max(46, Math.abs(y1 - y0));
+    const cx = left + bw / 2;
+    const headR = Math.min(bw * 0.28, bh * 0.16);
+    const headCy = top + headR;
+    const neckY = headCy + headR;
+    const shoulderY = neckY + bh * 0.08;
+    const hipY = top + bh * 0.62;
+    const footY = top + bh;
+    const pose = stroke.text || 'wave';
+
+    // Head
+    ctx.beginPath();
+    ctx.arc(cx, headCy, headR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Torso
+    ctx.beginPath();
+    ctx.moveTo(cx, neckY);
+    ctx.lineTo(cx, hipY);
+    ctx.stroke();
+
+    // Arms & legs by pose
+    ctx.beginPath();
+    if (pose === 'cheer') {
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.12, top + bh * 0.14);
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.88, top + bh * 0.14);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.2, footY);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.8, footY);
+    } else if (pose === 'run') {
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.15, shoulderY + bh * 0.14);
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.88, shoulderY - bh * 0.06);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.15, footY - bh * 0.05);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.85, footY);
+    } else if (pose === 'jump') {
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.1, shoulderY - bh * 0.15);
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.9, shoulderY - bh * 0.15);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.18, footY - bh * 0.12);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.82, footY - bh * 0.12);
+    } else if (pose === 'shrug') {
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.18, shoulderY + bh * 0.1);
+      ctx.lineTo(left + bw * 0.1, shoulderY - bh * 0.04);
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.82, shoulderY + bh * 0.1);
+      ctx.lineTo(left + bw * 0.9, shoulderY - bh * 0.04);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.25, footY);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.75, footY);
+    } else {
+      // 'wave'
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.18, shoulderY + bh * 0.18);
+      ctx.moveTo(cx, shoulderY);
+      ctx.lineTo(left + bw * 0.84, shoulderY - bh * 0.02);
+      ctx.lineTo(left + bw * 0.94, top + bh * 0.18);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.24, footY);
+      ctx.moveTo(cx, hipY);
+      ctx.lineTo(left + bw * 0.76, footY);
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
 
   if (stroke.tool === 'text' && stroke.text) {
     const fontSize = Math.max(14, stroke.width * 3.5);
@@ -470,12 +558,17 @@ export function Whiteboard({
     }
 
     e.currentTarget.setPointerCapture(e.pointerId);
+    const pose =
+      tool === 'stickman'
+        ? STICKMAN_POSES[Math.floor(Math.random() * STICKMAN_POSES.length)]
+        : undefined;
     activeStrokeRef.current = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       tool,
       color,
       width,
-      points: [pt],
+      text: pose,
+      points: tool === 'stickman' ? [pt, [Math.min(1, pt[0] + 0.04), Math.min(1, pt[1] + 0.1)]] : [pt],
     };
     redrawAll();
   };
@@ -515,7 +608,13 @@ export function Whiteboard({
     if (!cur) return;
     const pt = getNormPoint(e);
 
-    if (cur.tool === 'rect' || cur.tool === 'circle' || cur.tool === 'line' || cur.tool === 'arrow') {
+    if (
+      cur.tool === 'rect' ||
+      cur.tool === 'circle' ||
+      cur.tool === 'line' ||
+      cur.tool === 'arrow' ||
+      cur.tool === 'stickman'
+    ) {
       cur.points = [cur.points[0], pt];
       redrawAll();
       return;

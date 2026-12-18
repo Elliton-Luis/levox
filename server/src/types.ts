@@ -75,7 +75,8 @@ export type BoardTool =
   | 'circle'
   | 'line'
   | 'arrow'
-  | 'text';
+  | 'text'
+  | 'stickman';
 
 export interface BoardStroke {
   id: string;
