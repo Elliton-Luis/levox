@@ -91,7 +91,7 @@ interface CallRoomProps {
     extra?: { mode?: 'stopwatch' | 'timer'; durationMs?: number }
   ) => void;
   onFlipCoin: () => void;
-  onRollDice: (sides: number) => void;
+  onRollDice: (sides: number, count: number, modifier: number) => void;
   onSpinWheel: (options: string[]) => void;
   onDismissFunEvent: () => void;
   onSendReaction: (emoji: string) => void;
@@ -163,6 +163,7 @@ export function CallRoom({
   const [funOpen, setFunOpen] = useState(false);
   const [clockOpen, setClockOpen] = useState(false);
   const [audioPrefsOpen, setAudioPrefsOpen] = useState(false);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -414,12 +415,19 @@ export function CallRoom({
                 {lastFunEvent.kind === 'dice' &&
                   (funRevealed ? (
                     <>
-                      <strong>{lastFunEvent.name}</strong> rolou um D{lastFunEvent.sides}:{' '}
-                      <strong>{lastFunEvent.result}</strong>
+                      <strong>{lastFunEvent.name}</strong> rolou{' '}
+                      {lastFunEvent.count}D{lastFunEvent.sides}
+                      {lastFunEvent.modifier > 0
+                        ? ` + ${lastFunEvent.modifier}`
+                        : lastFunEvent.modifier < 0
+                          ? ` - ${Math.abs(lastFunEvent.modifier)}`
+                          : ''}
+                      : <strong>{lastFunEvent.result}</strong>
                     </>
                   ) : (
                     <>
-                      <strong>{lastFunEvent.name}</strong> está rolando um D{lastFunEvent.sides}...
+                      <strong>{lastFunEvent.name}</strong> está rolando{' '}
+                      {lastFunEvent.count}D{lastFunEvent.sides}...
                     </>
                   ))}
                 {lastFunEvent.kind === 'wheel' &&
@@ -930,7 +938,7 @@ export function CallRoom({
           )}
         </div>
 
-        <button className="ctrl-btn desktop-only leave" onClick={onLeave}>
+        <button className="ctrl-btn desktop-only leave" onClick={() => setConfirmLeaveOpen(true)}>
           <i className="bi bi-telephone-x-fill" />
           <span>Sair</span>
         </button>
@@ -974,6 +982,17 @@ export function CallRoom({
                 </button>
               ))}
             </div>
+
+            <button
+              className="btn btn-danger"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setConfirmLeaveOpen(true);
+              }}
+            >
+              <i className="bi bi-telephone-x-fill" />
+              Sair da chamada
+            </button>
 
             <button className="btn btn-secondary" onClick={() => void copyInvite()}>
               <i className={`bi ${copied ? 'bi-check2-all' : 'bi-link-45deg'}`} />
@@ -1074,17 +1093,6 @@ export function CallRoom({
               <i className={`bi ${theme === 'dark' ? 'bi-sun' : 'bi-moon-fill'}`} />
               {theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
             </button>
-
-            <button
-              className="btn btn-danger"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onLeave();
-              }}
-            >
-              <i className="bi bi-telephone-x-fill" />
-              Sair da chamada
-            </button>
           </div>
         </div>
       )}
@@ -1175,6 +1183,41 @@ export function CallRoom({
           onChangeStreamQuality={onChangeStreamQuality}
           onClose={() => setAudioPrefsOpen(false)}
         />
+      )}
+
+      {confirmLeaveOpen && (
+        <div className="mobile-menu-backdrop" onClick={() => setConfirmLeaveOpen(false)}>
+          <div className="mobile-menu-sheet fun-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="mobile-menu-header">
+              <strong>Sair da chamada</strong>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setConfirmLeaveOpen(false)}
+                title="Fechar"
+              >
+                <i className="bi bi-x-lg" />
+              </button>
+            </div>
+            <p className="muted">Tem certeza que quer sair da call?</p>
+            <div className="toggle-row">
+              <button
+                className="btn btn-secondary"
+                onClick={() => setConfirmLeaveOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                className="btn btn-danger"
+                onClick={() => {
+                  setConfirmLeaveOpen(false);
+                  onLeave();
+                }}
+              >
+                <i className="bi bi-telephone-x-fill" /> Sair da call
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

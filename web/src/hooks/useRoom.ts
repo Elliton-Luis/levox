@@ -1007,8 +1007,8 @@ export function useRoom(roomId: string) {
   }, [sendWs]);
 
   const rollDice = useCallback(
-    (sides: number) => {
-      sendWs({ type: 'fun-event', kind: 'dice', sides });
+    (sides: number, count = 1, modifier = 0) => {
+      sendWs({ type: 'fun-event', kind: 'dice', sides, count, modifier });
     },
     [sendWs]
   );

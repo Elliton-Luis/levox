@@ -194,7 +194,7 @@ function RoomView({
         onClosePoll={room.closePoll}
         onControlClock={room.controlClock}
         onFlipCoin={room.flipCoin}
-        onRollDice={room.rollDice}
+        onRollDice={(s, c, m) => room.rollDice(s, c, m)}
         onSpinWheel={room.spinWheel}
         onDismissFunEvent={room.dismissFunEvent}
         onSendReaction={room.sendReaction}

@@ -929,6 +929,19 @@ button {
   justify-content: center;
 }
 
+.dice-rpg-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.dice-rpg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+}
+
 .wheel-wrap {
   position: relative;
   width: 244px;

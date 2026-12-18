@@ -11,7 +11,7 @@ interface FunModalProps {
   onVotePoll: (pollId: string, optionIndex: number) => void;
   onClosePoll: (pollId: string) => void;
   onFlipCoin: () => void;
-  onRollDice: (sides: number) => void;
+  onRollDice: (sides: number, count: number, modifier: number) => void;
   onSpinWheel: (options: string[]) => void;
   onClose: () => void;
 }
@@ -49,7 +49,9 @@ export function FunModal({
   onClose,
 }: FunModalProps) {
   const [tab, setTab] = useState<'polls' | 'wheel' | 'dice' | 'coin'>('polls');
-  const [sides, setSides] = useState(6);
+  const [sides, setSides] = useState(20);
+  const [diceCount, setDiceCount] = useState(1);
+  const [diceModifier, setDiceModifier] = useState(0);
   const [wheelInput, setWheelInput] = useState('Pizza\nHambúrguer\nSushi\nTacos');
   const [wheelRotation, setWheelRotation] = useState(0);
   const [dicePreview, setDicePreview] = useState<number>(1);
@@ -85,9 +87,10 @@ export function FunModal({
   // Suspenseful rapid number shuffle while dice is rolling
   useEffect(() => {
     if (lastEvent?.kind === 'dice' && !revealed) {
-      const max = lastEvent.sides;
+      const min = lastEvent.count + lastEvent.modifier;
+      const max = lastEvent.count * lastEvent.sides + lastEvent.modifier;
       const id = window.setInterval(() => {
-        setDicePreview(Math.floor(Math.random() * max) + 1);
+        setDicePreview(Math.floor(Math.random() * (max - min + 1)) + min);
       }, 75);
       return () => window.clearInterval(id);
     }
@@ -281,6 +284,37 @@ export function FunModal({
                 </button>
               ))}
             </div>
+
+            <div className="dice-rpg-row">
+              <label className="dice-rpg-field">
+                <span className="muted">Multiplicador (qtd)</span>
+                <input
+                  type="number"
+                  className="input"
+                  min={1}
+                  max={20}
+                  value={diceCount}
+                  onChange={(e) =>
+                    setDiceCount(Math.min(20, Math.max(1, Number(e.target.value) || 1)))
+                  }
+                />
+              </label>
+              <label className="dice-rpg-field">
+                <span className="muted">Somador (+ / -)</span>
+                <input
+                  type="number"
+                  className="input"
+                  min={-99}
+                  max={99}
+                  value={diceModifier}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setDiceModifier(Number.isFinite(v) ? Math.min(99, Math.max(-99, v)) : 0);
+                  }}
+                />
+              </label>
+            </div>
+
             <div className="fun-result-box">
               {lastEvent?.kind === 'dice' ? (
                 <>
@@ -289,20 +323,41 @@ export function FunModal({
                   </div>
                   <span className="muted">
                     {isRollingDice
-                      ? `${lastEvent.name} está rolando um D${lastEvent.sides}...`
-                      : `D${lastEvent.sides} rolado por ${lastEvent.name}`}
+                      ? `${lastEvent.name} está rolando ${lastEvent.count}D${lastEvent.sides}${
+                          lastEvent.modifier > 0
+                            ? ` + ${lastEvent.modifier}`
+                            : lastEvent.modifier < 0
+                              ? ` - ${Math.abs(lastEvent.modifier)}`
+                              : ''
+                        }...`
+                      : `${lastEvent.name}: [${lastEvent.rolls.join(', ')}]${
+                          lastEvent.modifier > 0
+                            ? ` + ${lastEvent.modifier}`
+                            : lastEvent.modifier < 0
+                              ? ` - ${Math.abs(lastEvent.modifier)}`
+                              : ''
+                        }`}
                   </span>
                 </>
               ) : (
-                <span className="muted">Escolha o dado e role para a sala inteira.</span>
+                <span className="muted">Escolha o dado, multiplicador e somador de RPG.</span>
               )}
             </div>
             <button
               className="btn btn-primary"
               disabled={isRollingDice}
-              onClick={() => onRollDice(sides)}
+              onClick={() => onRollDice(sides, diceCount, diceModifier)}
             >
-              <i className="bi bi-dice-5-fill" /> {isRollingDice ? 'Rolando...' : `Rolar D${sides}`}
+              <i className="bi bi-dice-5-fill" />{' '}
+              {isRollingDice
+                ? 'Rolando...'
+                : `Rolar ${diceCount}D${sides}${
+                    diceModifier > 0
+                      ? ` + ${diceModifier}`
+                      : diceModifier < 0
+                        ? ` - ${Math.abs(diceModifier)}`
+                        : ''
+                  }`}
             </button>
           </div>
         )}
