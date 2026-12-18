@@ -1,5 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { playTimerDoneSound } from '../lib/sound';
+
+const URL_REGEX = /(https?:\/\/[^\s<]+)/g;
+
+function renderChatText(text: string): ReactNode {
+  const parts = text.split(URL_REGEX);
+  return parts.map((part, idx) => {
+    if (part.startsWith('http://') || part.startsWith('https://')) {
+      return (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="chat-link"
+        >
+          {part}
+        </a>
+      );
+    }
+    return part;
+  });
+}
 import {
   REACTION_EMOJIS,
   ROOM_TAGS,
@@ -36,6 +58,7 @@ interface CallRoomProps {
   polls: PollItem[];
   clock: SharedClock;
   lastFunEvent: FunEvent | null;
+  funRevealed: boolean;
   reactions: FloatingReaction[];
   joinRequests: JoinRequestItem[];
   audioEnabled: boolean;
@@ -94,6 +117,7 @@ export function CallRoom({
   polls,
   clock,
   lastFunEvent,
+  funRevealed,
   reactions,
   joinRequests,
   audioEnabled,
@@ -372,24 +396,39 @@ export function CallRoom({
           {lastFunEvent && (
             <div className="fun-banner">
               <span>
-                {lastFunEvent.kind === 'coin' && (
-                  <>
-                    <strong>{lastFunEvent.name}</strong> jogou a moeda:{' '}
-                    <strong>{lastFunEvent.result}</strong>
-                  </>
-                )}
-                {lastFunEvent.kind === 'dice' && (
-                  <>
-                    <strong>{lastFunEvent.name}</strong> rolou um D{lastFunEvent.sides}:{' '}
-                    <strong>{lastFunEvent.result}</strong>
-                  </>
-                )}
-                {lastFunEvent.kind === 'wheel' && (
-                  <>
-                    <strong>{lastFunEvent.name}</strong> girou a roleta:{' '}
-                    <strong>{lastFunEvent.winner}</strong>
-                  </>
-                )}
+                {lastFunEvent.kind === 'coin' &&
+                  (funRevealed ? (
+                    <>
+                      <strong>{lastFunEvent.name}</strong> jogou a moeda:{' '}
+                      <strong>{lastFunEvent.result}</strong>
+                    </>
+                  ) : (
+                    <>
+                      <strong>{lastFunEvent.name}</strong> jogou a moeda...
+                    </>
+                  ))}
+                {lastFunEvent.kind === 'dice' &&
+                  (funRevealed ? (
+                    <>
+                      <strong>{lastFunEvent.name}</strong> rolou um D{lastFunEvent.sides}:{' '}
+                      <strong>{lastFunEvent.result}</strong>
+                    </>
+                  ) : (
+                    <>
+                      <strong>{lastFunEvent.name}</strong> está rolando um D{lastFunEvent.sides}...
+                    </>
+                  ))}
+                {lastFunEvent.kind === 'wheel' &&
+                  (funRevealed ? (
+                    <>
+                      <strong>{lastFunEvent.name}</strong> girou a roleta:{' '}
+                      <strong>{lastFunEvent.winner}</strong>
+                    </>
+                  ) : (
+                    <>
+                      <strong>{lastFunEvent.name}</strong> está girando a roleta...
+                    </>
+                  ))}
               </span>
               <button className="btn btn-secondary btn-sm" onClick={onDismissFunEvent}>
                 Ok
@@ -649,7 +688,7 @@ export function CallRoom({
                           })}
                         </span>
                       </div>
-                      <div className="chat-text">{m.text}</div>
+                      <div className="chat-text">{renderChatText(m.text)}</div>
                     </div>
                   ))}
                   <div ref={chatEndRef} />
@@ -1057,6 +1096,7 @@ export function CallRoom({
           isOwner={isOwner}
           polls={polls}
           lastEvent={lastFunEvent}
+          revealed={funRevealed}
           onCreatePoll={onCreatePoll}
           onVotePoll={onVotePoll}
           onClosePoll={onClosePoll}

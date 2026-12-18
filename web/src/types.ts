@@ -22,8 +22,14 @@ export const SPEAKING_BORDER_COLORS = [
   '#8ab89d',
   '#d98a8a',
   '#d8be89',
-  '#a855f7',
   '#3b82f6',
+  '#22c55e',
+  '#ef4444',
+  '#f59e0b',
+  '#a855f7',
+  '#06b6d4',
+  '#ec4899',
+  '#f3f2ee',
 ] as const;
 
 export interface PollItem {

@@ -163,6 +163,7 @@ function RoomView({
         polls={room.polls}
         clock={room.clock}
         lastFunEvent={room.lastFunEvent}
+        funRevealed={room.funRevealed}
         reactions={room.reactions}
         joinRequests={room.joinRequests}
         audioEnabled={room.audioEnabled}

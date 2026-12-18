@@ -88,6 +88,8 @@ export function useRoom(roomId: string) {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [boardStrokes, setBoardStrokes] = useState<BoardStroke[]>([]);
   const [lastFunEvent, setLastFunEvent] = useState<FunEvent | null>(null);
+  const [funRevealed, setFunRevealed] = useState(true);
+  const funTimerRef = useRef<number | null>(null);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [joinRequests, setJoinRequests] = useState<JoinRequestItem[]>([]);
 
@@ -809,10 +811,19 @@ export function useRoom(roomId: string) {
 
         if (type === 'fun-event') {
           const ev = msg.event as FunEvent;
+          if (funTimerRef.current) {
+            window.clearTimeout(funTimerRef.current);
+          }
           setLastFunEvent(ev);
-          if (ev.kind === 'coin') playCoinSound();
-          else if (ev.kind === 'dice') playDiceSound();
-          else if (ev.kind === 'wheel') playWheelSound();
+          setFunRevealed(false);
+
+          const delayMs = ev.kind === 'wheel' ? 2450 : 1150;
+          funTimerRef.current = window.setTimeout(() => {
+            setFunRevealed(true);
+            if (ev.kind === 'coin') playCoinSound();
+            else if (ev.kind === 'dice') playDiceSound();
+            else if (ev.kind === 'wheel') playWheelSound();
+          }, delayMs);
           return;
         }
 
@@ -1070,6 +1081,7 @@ export function useRoom(roomId: string) {
     chatMessages,
     boardStrokes,
     lastFunEvent,
+    funRevealed,
     reactions,
     joinRequests,
     audioEnabled,

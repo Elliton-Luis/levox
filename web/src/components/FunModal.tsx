@@ -6,6 +6,7 @@ interface FunModalProps {
   isOwner: boolean;
   polls: PollItem[];
   lastEvent: FunEvent | null;
+  revealed: boolean;
   onCreatePoll: (question: string, options: string[]) => void;
   onVotePoll: (pollId: string, optionIndex: number) => void;
   onClosePoll: (pollId: string) => void;
@@ -23,6 +24,7 @@ export function FunModal({
   isOwner,
   polls,
   lastEvent,
+  revealed,
   onCreatePoll,
   onVotePoll,
   onClosePoll,
@@ -35,6 +37,7 @@ export function FunModal({
   const [sides, setSides] = useState(6);
   const [wheelInput, setWheelInput] = useState('Pizza\nHambúrguer\nSushi\nTacos');
   const [wheelRotation, setWheelRotation] = useState(0);
+  const [dicePreview, setDicePreview] = useState<number>(1);
 
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptionsInput, setPollOptionsInput] = useState('Sim\nNão');
@@ -51,17 +54,29 @@ export function FunModal({
     .filter(Boolean)
     .slice(0, 10);
 
+  // Spin wheel on every new wheel event
   useEffect(() => {
     if (lastEvent?.kind === 'wheel' && lastEvent.options.length >= 2) {
       const n = lastEvent.options.length;
       const sliceAngle = 360 / n;
       const targetCenter = lastEvent.winnerIndex * sliceAngle + sliceAngle / 2;
       setWheelRotation((prev) => {
-        const base = Math.ceil(prev / 360) * 360 + 1080;
+        const base = Math.ceil(prev / 360) * 360 + 1440;
         return base + (360 - targetCenter);
       });
     }
   }, [lastEvent]);
+
+  // Suspenseful rapid number shuffle while dice is rolling
+  useEffect(() => {
+    if (lastEvent?.kind === 'dice' && !revealed) {
+      const max = lastEvent.sides;
+      const id = window.setInterval(() => {
+        setDicePreview(Math.floor(Math.random() * max) + 1);
+      }, 75);
+      return () => window.clearInterval(id);
+    }
+  }, [lastEvent, revealed]);
 
   const wheelGradient =
     parsedWheelOptions.length >= 2
@@ -74,6 +89,10 @@ export function FunModal({
           })
           .join(', ')})`
       : 'var(--surface-2)';
+
+  const isSpinning = lastEvent?.kind === 'wheel' && !revealed;
+  const isRollingDice = lastEvent?.kind === 'dice' && !revealed;
+  const isFlippingCoin = lastEvent?.kind === 'coin' && !revealed;
 
   return (
     <div className="mobile-menu-backdrop" onClick={onClose}>
@@ -215,17 +234,25 @@ export function FunModal({
         {tab === 'coin' && (
           <div className="fun-panel">
             <div className="fun-result-box">
+              <div className={`coin-disc ${isFlippingCoin ? 'flipping' : ''}`}>
+                {isFlippingCoin
+                  ? '...'
+                  : lastEvent?.kind === 'coin'
+                    ? lastEvent.result
+                    : '?'}
+              </div>
               {lastEvent?.kind === 'coin' ? (
-                <>
-                  <span className="fun-big">{lastEvent.result}</span>
-                  <span className="muted">Jogado por {lastEvent.name}</span>
-                </>
+                <span className="muted">
+                  {isFlippingCoin
+                    ? `${lastEvent.name} jogou a moeda...`
+                    : `Jogado por ${lastEvent.name}`}
+                </span>
               ) : (
                 <span className="muted">Jogue a moeda para todo mundo ver o resultado.</span>
               )}
             </div>
-            <button className="btn btn-primary" onClick={onFlipCoin}>
-              Jogar Cara ou Coroa
+            <button className="btn btn-primary" disabled={isFlippingCoin} onClick={onFlipCoin}>
+              {isFlippingCoin ? 'Girando moeda...' : 'Jogar Cara ou Coroa'}
             </button>
           </div>
         )}
@@ -246,18 +273,25 @@ export function FunModal({
             <div className="fun-result-box">
               {lastEvent?.kind === 'dice' ? (
                 <>
-                  <span className="fun-big">
-                    {lastEvent.result}
-                    <small style={{ fontSize: '0.9rem', opacity: 0.7 }}> / D{lastEvent.sides}</small>
+                  <div className={`dice-cube ${isRollingDice ? 'rolling' : ''}`}>
+                    {isRollingDice ? dicePreview : lastEvent.result}
+                  </div>
+                  <span className="muted">
+                    {isRollingDice
+                      ? `${lastEvent.name} está rolando um D${lastEvent.sides}...`
+                      : `D${lastEvent.sides} rolado por ${lastEvent.name}`}
                   </span>
-                  <span className="muted">Rolado por {lastEvent.name}</span>
                 </>
               ) : (
                 <span className="muted">Escolha o dado e role para a sala inteira.</span>
               )}
             </div>
-            <button className="btn btn-primary" onClick={() => onRollDice(sides)}>
-              Rolar D{sides}
+            <button
+              className="btn btn-primary"
+              disabled={isRollingDice}
+              onClick={() => onRollDice(sides)}
+            >
+              {isRollingDice ? 'Rolando...' : `Rolar D${sides}`}
             </button>
           </div>
         )}
@@ -277,8 +311,14 @@ export function FunModal({
 
             {lastEvent?.kind === 'wheel' && (
               <div className="fun-wheel-winner">
-                Resultado: <strong>{lastEvent.winner}</strong>{' '}
-                <span className="muted">(por {lastEvent.name})</span>
+                {isSpinning ? (
+                  <span className="muted">Girando a roleta...</span>
+                ) : (
+                  <>
+                    Resultado: <strong>{lastEvent.winner}</strong>{' '}
+                    <span className="muted">(por {lastEvent.name})</span>
+                  </>
+                )}
               </div>
             )}
 
@@ -292,12 +332,14 @@ export function FunModal({
 
             <button
               className="btn btn-primary"
-              disabled={parsedWheelOptions.length < 2}
+              disabled={parsedWheelOptions.length < 2 || isSpinning}
               onClick={() => onSpinWheel(parsedWheelOptions)}
             >
-              {parsedWheelOptions.length < 2
-                ? 'Adicione pelo menos 2 opções'
-                : `Girar roleta (${parsedWheelOptions.length} opções)`}
+              {isSpinning
+                ? 'Girando...'
+                : parsedWheelOptions.length < 2
+                  ? 'Adicione pelo menos 2 opções'
+                  : `Girar roleta (${parsedWheelOptions.length} opções)`}
             </button>
           </div>
         )}

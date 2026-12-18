@@ -23,6 +23,62 @@ const TOOLS: Array<{ id: BoardTool; label: string }> = [
   { id: 'eraser', label: 'Borracha' },
 ];
 
+function ToolIcon({ tool }: { tool: BoardTool }) {
+  switch (tool) {
+    case 'select':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M5 3l14 9-6 2-3 6-5-17z" />
+        </svg>
+      );
+    case 'pen':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+        </svg>
+      );
+    case 'line':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <line x1="4" y1="20" x2="20" y2="4" />
+        </svg>
+      );
+    case 'arrow':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <line x1="5" y1="19" x2="19" y2="5" />
+          <polyline points="9 5 19 5 19 15" />
+        </svg>
+      );
+    case 'rect':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+        </svg>
+      );
+    case 'circle':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="8" />
+        </svg>
+      );
+    case 'text':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <polyline points="4 7 4 4 20 4 20 7" />
+          <line x1="12" y1="4" x2="12" y2="20" />
+          <line x1="9" y1="20" x2="15" y2="20" />
+        </svg>
+      );
+    case 'eraser':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20" />
+        </svg>
+      );
+  }
+}
+
 function distToSegment(
   px: number,
   py: number,
@@ -235,6 +291,9 @@ export function Whiteboard({
     '#f59e0b',
     '#a855f7',
     '#06b6d4',
+    '#ec4899',
+    '#f97316',
+    '#84cc16',
   ];
 
   const [tool, setTool] = useState<BoardTool>('pen');
@@ -556,18 +615,20 @@ export function Whiteboard({
   return (
     <div className="board-shell">
       <div className="board-toolbar">
-        <div className="board-group">
+        <div className="board-group" style={{ flexWrap: 'wrap' }}>
           {TOOLS.map((t) => (
             <button
               key={t.id}
               type="button"
               className={`btn btn-sm ${tool === t.id ? 'btn-primary' : 'btn-secondary'}`}
+              title={t.label}
               onClick={() => {
                 setTool(t.id);
                 setTextDraft(null);
               }}
             >
-              {t.label}
+              <ToolIcon tool={t.id} />
+              <span className="tool-label-text">{t.label}</span>
             </button>
           ))}
         </div>
@@ -607,7 +668,7 @@ export function Whiteboard({
           </div>
         )}
 
-        <div className="board-group">
+        <div className="board-group" style={{ flexWrap: 'wrap' }}>
           {palette.map((c) => (
             <button
               key={c}
@@ -621,6 +682,17 @@ export function Whiteboard({
               aria-label={`Cor ${c}`}
             />
           ))}
+          <input
+            type="color"
+            className="color-picker-input"
+            value={color}
+            onChange={(e) => {
+              setColor(e.target.value);
+              if (tool === 'eraser' || tool === 'select') setTool('pen');
+            }}
+            title="Escolher qualquer cor"
+            aria-label="Cor personalizada"
+          />
         </div>
 
         <div className="board-group">

@@ -41,7 +41,7 @@ export function AudioPrefsModal({
           <div className="quality-label">
             <span>Cor da sua borda ao falar</span>
           </div>
-          <div className="board-group" style={{ marginTop: 4 }}>
+          <div className="board-group" style={{ marginTop: 4, flexWrap: 'wrap' }}>
             {SPEAKING_BORDER_COLORS.map((c) => (
               <button
                 key={c}
@@ -52,6 +52,14 @@ export function AudioPrefsModal({
                 aria-label={`Cor ${c}`}
               />
             ))}
+            <input
+              type="color"
+              className="color-picker-input"
+              value={speakingColor}
+              onChange={(e) => onChangeSpeakingColor(e.target.value)}
+              title="Escolher qualquer cor"
+              aria-label="Escolher cor personalizada da borda"
+            />
           </div>
         </div>
 
