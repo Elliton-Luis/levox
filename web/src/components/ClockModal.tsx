@@ -48,8 +48,8 @@ export function ClockModal({
       <div className="mobile-menu-sheet fun-modal" onClick={(e) => e.stopPropagation()}>
         <div className="mobile-menu-header">
           <strong>Cronômetro & Timer</strong>
-          <button className="btn btn-secondary btn-sm" onClick={onClose}>
-            Fechar
+          <button className="btn btn-secondary btn-sm" onClick={onClose} title="Fechar">
+            <i className="bi bi-x-lg" />
           </button>
         </div>
 
@@ -115,15 +115,15 @@ export function ClockModal({
         <div className="toggle-row">
           {clock.running ? (
             <button className="btn btn-secondary" onClick={() => onControl('pause')}>
-              Pausar
+              <i className="bi bi-pause-fill" /> Pausar
             </button>
           ) : (
             <button className="btn btn-primary" onClick={() => onControl('start')}>
-              Iniciar
+              <i className="bi bi-play-fill" /> Iniciar
             </button>
           )}
           <button className="btn btn-secondary" onClick={() => onControl('reset')}>
-            Zerar
+            <i className="bi bi-arrow-counterclockwise" /> Zerar
           </button>
         </div>
 

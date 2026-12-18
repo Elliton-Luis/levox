@@ -99,8 +99,8 @@ export function FunModal({
       <div className="mobile-menu-sheet fun-modal" onClick={(e) => e.stopPropagation()}>
         <div className="mobile-menu-header">
           <strong>Enquetes & Sorteios</strong>
-          <button className="btn btn-secondary btn-sm" onClick={onClose}>
-            Fechar
+          <button className="btn btn-secondary btn-sm" onClick={onClose} title="Fechar">
+            <i className="bi bi-x-lg" />
           </button>
         </div>
 
@@ -224,7 +224,7 @@ export function FunModal({
                   type="submit"
                   disabled={!pollQuestion.trim() || parsedPollOptions.length < 2}
                 >
-                  Criar enquete ({parsedPollOptions.length}/10 opções)
+                  <i className="bi bi-plus-circle-fill" /> Criar enquete ({parsedPollOptions.length}/10 opções)
                 </button>
               </form>
             )}
@@ -252,7 +252,7 @@ export function FunModal({
               )}
             </div>
             <button className="btn btn-primary" disabled={isFlippingCoin} onClick={onFlipCoin}>
-              {isFlippingCoin ? 'Girando moeda...' : 'Jogar Cara ou Coroa'}
+              <i className="bi bi-coin" /> {isFlippingCoin ? 'Girando moeda...' : 'Jogar Cara ou Coroa'}
             </button>
           </div>
         )}
@@ -291,7 +291,7 @@ export function FunModal({
               disabled={isRollingDice}
               onClick={() => onRollDice(sides)}
             >
-              {isRollingDice ? 'Rolando...' : `Rolar D${sides}`}
+              <i className="bi bi-dice-5-fill" /> {isRollingDice ? 'Rolando...' : `Rolar D${sides}`}
             </button>
           </div>
         )}
@@ -335,6 +335,7 @@ export function FunModal({
               disabled={parsedWheelOptions.length < 2 || isSpinning}
               onClick={() => onSpinWheel(parsedWheelOptions)}
             >
+              <i className={`bi ${isSpinning ? 'bi-vinyl-fill' : 'bi-vinyl'}`} />{' '}
               {isSpinning
                 ? 'Girando...'
                 : parsedWheelOptions.length < 2

@@ -32,8 +32,8 @@ export function AudioPrefsModal({
       <div className="mobile-menu-sheet fun-modal" onClick={(e) => e.stopPropagation()}>
         <div className="mobile-menu-header">
           <strong>Áudio, Borda & Qualidade</strong>
-          <button className="btn btn-secondary btn-sm" onClick={onClose}>
-            Fechar
+          <button className="btn btn-secondary btn-sm" onClick={onClose} title="Fechar">
+            <i className="bi bi-x-lg" />
           </button>
         </div>
 

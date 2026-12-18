@@ -456,13 +456,13 @@ export function CallRoom({
                       className="btn btn-success btn-sm"
                       onClick={() => onDecideJoin(req.requestId, true)}
                     >
-                      Aceitar
+                      <i className="bi bi-check-lg" /> Aceitar
                     </button>
                     <button
                       className="btn btn-danger btn-sm"
                       onClick={() => onDecideJoin(req.requestId, false)}
                     >
-                      Recusar
+                      <i className="bi bi-x-lg" /> Recusar
                     </button>
                   </div>
                 </div>
@@ -667,8 +667,8 @@ export function CallRoom({
           <aside className="sidebar">
             <div className="sidebar-header">
               <strong>{sidebar === 'chat' ? 'Chat da chamada' : 'Participantes & Áudio'}</strong>
-              <button className="btn btn-secondary btn-sm" onClick={() => setSidebar('none')}>
-                Fechar
+              <button className="btn btn-secondary btn-sm" onClick={() => setSidebar('none')} title="Fechar">
+                <i className="bi bi-x-lg" />
               </button>
             </div>
 
@@ -757,14 +757,14 @@ export function CallRoom({
                               onClick={() => onKickMember(p.peerId)}
                               title="Remove da chamada agora (pode pedir para entrar depois)"
                             >
-                              Expulsar
+                              <i className="bi bi-person-dash" /> Expulsar
                             </button>
                             <button
                               className="btn btn-danger btn-sm"
                               onClick={() => onRevokeMember(p.memberId)}
                               title="Remove e bloqueia o acesso permanentemente"
                             >
-                              Revogar
+                              <i className="bi bi-person-x-fill" /> Revogar
                             </button>
                           </div>
                         )}
@@ -947,8 +947,9 @@ export function CallRoom({
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={() => setMobileMenuOpen(false)}
+                title="Fechar"
               >
-                Fechar
+                <i className="bi bi-x-lg" />
               </button>
             </div>
 
@@ -1084,8 +1085,8 @@ export function CallRoom({
           <div className="mobile-menu-sheet tags-modal" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-menu-header">
               <strong>Escolha sua tag</strong>
-              <button className="btn btn-secondary btn-sm" onClick={() => setTagsOpen(false)}>
-                Fechar
+              <button className="btn btn-secondary btn-sm" onClick={() => setTagsOpen(false)} title="Fechar">
+                <i className="bi bi-x-lg" />
               </button>
             </div>
             <div className="tags-grid">
@@ -1110,7 +1111,7 @@ export function CallRoom({
                   setTagsOpen(false);
                 }}
               >
-                Remover tag
+                <i className="bi bi-x-circle" /> Remover tag
               </button>
             )}
           </div>

@@ -82,6 +82,14 @@ button {
   background: none;
 }
 
+.bi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-size: 1.05em;
+}
+
 .theme-corner {
   position: fixed;
   top: 16px;
