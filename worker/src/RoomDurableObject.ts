@@ -946,6 +946,7 @@ export class RoomDurableObject extends DurableObject {
         color: typeof stroke.color === 'string' ? stroke.color.slice(0, 20) : '#3b82f6',
         width: typeof stroke.width === 'number' ? Math.min(20, Math.max(1, stroke.width)) : 3,
         text: typeof stroke.text === 'string' ? stroke.text.slice(0, 300) : undefined,
+        groupId: typeof stroke.groupId === 'string' ? stroke.groupId.slice(0, 32) : undefined,
         points: stroke.points.slice(0, 2000),
       };
       this.ctx.storage.sql.exec(
@@ -955,6 +956,50 @@ export class RoomDurableObject extends DurableObject {
         JSON.stringify(cleanStroke)
       );
       this.broadcast({ type: 'board-stroke', stroke: cleanStroke }, att.peerId);
+      return;
+    }
+
+    if (type === 'board-update' && Array.isArray(msg.strokes)) {
+      const updatedList: Array<Record<string, unknown>> = [];
+      for (const item of msg.strokes.slice(0, 200)) {
+        if (!item || typeof item !== 'object') continue;
+        const s = item as Record<string, unknown>;
+        if (typeof s.id !== 'string' || !Array.isArray(s.points)) continue;
+        const rows = this.ctx.storage.sql
+          .exec('SELECT seq, payload FROM ephemeral_board WHERE id = ? LIMIT 1', s.id)
+          .toArray();
+        if (rows.length === 0) continue;
+        try {
+          const existing = JSON.parse(String(rows[0].payload)) as Record<string, unknown>;
+          const updated = {
+            ...existing,
+            groupId: typeof s.groupId === 'string' && s.groupId ? s.groupId.slice(0, 32) : undefined,
+            points: s.points.slice(0, 2000),
+          };
+          this.ctx.storage.sql.exec(
+            'UPDATE ephemeral_board SET payload = ? WHERE seq = ?',
+            JSON.stringify(updated),
+            Number(rows[0].seq)
+          );
+          updatedList.push(updated);
+        } catch {
+          // Ignore malformed row
+        }
+      }
+      if (updatedList.length > 0) {
+        this.broadcast({ type: 'board-update', strokes: updatedList }, att.peerId);
+      }
+      return;
+    }
+
+    if (type === 'board-delete' && Array.isArray(msg.strokeIds)) {
+      const ids = msg.strokeIds.filter((id): id is string => typeof id === 'string').slice(0, 200);
+      for (const id of ids) {
+        this.ctx.storage.sql.exec('DELETE FROM ephemeral_board WHERE id = ?', id);
+      }
+      if (ids.length > 0) {
+        this.broadcast({ type: 'board-delete', strokeIds: ids }, att.peerId);
+      }
       return;
     }
 

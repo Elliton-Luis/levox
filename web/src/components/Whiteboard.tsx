@@ -5,12 +5,15 @@ interface WhiteboardProps {
   theme: 'dark' | 'light';
   strokes: BoardStroke[];
   onAddStroke: (stroke: BoardStroke) => void;
+  onUpdateStrokes: (strokes: BoardStroke[]) => void;
+  onDeleteStrokes: (strokeIds: string[]) => void;
   onUndo: () => void;
   onClear: () => void;
   onClose: () => void;
 }
 
 const TOOLS: Array<{ id: BoardTool; label: string }> = [
+  { id: 'select', label: 'Mover' },
   { id: 'pen', label: 'Lápis' },
   { id: 'line', label: 'Linha' },
   { id: 'arrow', label: 'Seta' },
@@ -19,6 +22,101 @@ const TOOLS: Array<{ id: BoardTool; label: string }> = [
   { id: 'text', label: 'Texto' },
   { id: 'eraser', label: 'Borracha' },
 ];
+
+function distToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function getStrokeBounds(stroke: BoardStroke, w: number, h: number) {
+  if (stroke.points.length === 0) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  }
+  if (stroke.tool === 'text' && stroke.text) {
+    const fontSize = Math.max(14, stroke.width * 4.5);
+    const x = stroke.points[0][0] * w;
+    const y = stroke.points[0][1] * h;
+    const estW = Math.max(24, stroke.text.length * fontSize * 0.58);
+    return { minX: x, minY: y, maxX: x + estW, maxY: y + fontSize * 1.25 };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [xn, yn] of stroke.points) {
+    const x = xn * w;
+    const y = yn * h;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function hitTestStroke(
+  stroke: BoardStroke,
+  px: number,
+  py: number,
+  w: number,
+  h: number
+): boolean {
+  if (stroke.points.length === 0) return false;
+  const pad = Math.max(10, stroke.width * 2);
+
+  if (stroke.tool === 'text') {
+    const b = getStrokeBounds(stroke, w, h);
+    return px >= b.minX - 6 && px <= b.maxX + 6 && py >= b.minY - 6 && py <= b.maxY + 6;
+  }
+
+  if (stroke.tool === 'rect' && stroke.points.length >= 2) {
+    const b = getStrokeBounds(stroke, w, h);
+    const nearLeft = Math.abs(px - b.minX) <= pad && py >= b.minY - pad && py <= b.maxY + pad;
+    const nearRight = Math.abs(px - b.maxX) <= pad && py >= b.minY - pad && py <= b.maxY + pad;
+    const nearTop = Math.abs(py - b.minY) <= pad && px >= b.minX - pad && px <= b.maxX + pad;
+    const nearBot = Math.abs(py - b.maxY) <= pad && px >= b.minX - pad && px <= b.maxX + pad;
+    return nearLeft || nearRight || nearTop || nearBot;
+  }
+
+  if (stroke.tool === 'circle' && stroke.points.length >= 2) {
+    const b = getStrokeBounds(stroke, w, h);
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    const rx = Math.max(4, (b.maxX - b.minX) / 2);
+    const ry = Math.max(4, (b.maxY - b.minY) / 2);
+    const norm = Math.sqrt(((px - cx) / rx) ** 2 + ((py - cy) / ry) ** 2);
+    return Math.abs(norm - 1) * Math.min(rx, ry) <= pad + 4;
+  }
+
+  if ((stroke.tool === 'line' || stroke.tool === 'arrow') && stroke.points.length >= 2) {
+    const [x1, y1] = [stroke.points[0][0] * w, stroke.points[0][1] * h];
+    const last = stroke.points[stroke.points.length - 1];
+    return distToSegment(px, py, x1, y1, last[0] * w, last[1] * h) <= pad;
+  }
+
+  // Freehand 'pen'
+  for (let i = 0; i < stroke.points.length; i++) {
+    const [x1, y1] = [stroke.points[i][0] * w, stroke.points[i][1] * h];
+    if (i === stroke.points.length - 1) {
+      if (Math.hypot(px - x1, py - y1) <= pad) return true;
+    } else {
+      const [x2, y2] = [stroke.points[i + 1][0] * w, stroke.points[i + 1][1] * h];
+      if (distToSegment(px, py, x1, y1, x2, y2) <= pad) return true;
+    }
+  }
+  return false;
+}
 
 function drawStroke(
   ctx: CanvasRenderingContext2D,
@@ -32,16 +130,8 @@ function drawStroke(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = stroke.width;
-
-  if (stroke.tool === 'eraser') {
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.strokeStyle = 'rgba(0,0,0,1)';
-    ctx.lineWidth = stroke.width * 2.5;
-  } else {
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.strokeStyle = stroke.color;
-    ctx.fillStyle = stroke.color;
-  }
+  ctx.strokeStyle = stroke.color;
+  ctx.fillStyle = stroke.color;
 
   const [x0n, y0n] = stroke.points[0];
   const x0 = x0n * w;
@@ -112,7 +202,6 @@ function drawStroke(
     return;
   }
 
-  // Freehand 'pen' or 'eraser'
   ctx.beginPath();
   ctx.moveTo(x0, y0);
   if (stroke.points.length === 1) {
@@ -131,6 +220,8 @@ export function Whiteboard({
   theme,
   strokes,
   onAddStroke,
+  onUpdateStrokes,
+  onDeleteStrokes,
   onUndo,
   onClear,
   onClose,
@@ -149,6 +240,8 @@ export function Whiteboard({
   const [tool, setTool] = useState<BoardTool>('pen');
   const [color, setColor] = useState('#3b82f6');
   const [width, setWidth] = useState(3);
+  const [multiSelect, setMultiSelect] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [textDraft, setTextDraft] = useState<{
     xNorm: number;
     yNorm: number;
@@ -158,6 +251,13 @@ export function Whiteboard({
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const activeStrokeRef = useRef<BoardStroke | null>(null);
+  const dragStateRef = useRef<{
+    startX: number;
+    startY: number;
+    originals: BoardStroke[];
+    currentMoved: BoardStroke[];
+  } | null>(null);
+  const erasingRef = useRef(false);
 
   const redrawAll = useCallback(() => {
     const canvas = canvasRef.current;
@@ -173,14 +273,30 @@ export function Whiteboard({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    for (const s of strokes) {
+    const dragMap = new Map(
+      dragStateRef.current?.currentMoved.map((s) => [s.id, s]) ?? []
+    );
+
+    for (const raw of strokes) {
+      const s = dragMap.get(raw.id) ?? raw;
       drawStroke(ctx, s, cssW, cssH);
+
+      if (selectedIds.includes(s.id)) {
+        const b = getStrokeBounds(s, cssW, cssH);
+        ctx.save();
+        ctx.strokeStyle = s.groupId ? '#f59e0b' : '#3b82f6';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(b.minX - 6, b.minY - 6, b.maxX - b.minX + 12, b.maxY - b.minY + 12);
+        ctx.restore();
+      }
     }
+
     if (activeStrokeRef.current) {
       drawStroke(ctx, activeStrokeRef.current, cssW, cssH);
     }
     ctx.restore();
-  }, [strokes]);
+  }, [selectedIds, strokes]);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -205,6 +321,15 @@ export function Whiteboard({
     redrawAll();
   }, [redrawAll]);
 
+  // Clear stale selection IDs if deleted externally
+  useEffect(() => {
+    const existing = new Set(strokes.map((s) => s.id));
+    setSelectedIds((prev) => {
+      const filtered = prev.filter((id) => existing.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [strokes]);
+
   const getNormPoint = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / (rect.width || 1)));
@@ -212,12 +337,81 @@ export function Whiteboard({
     return [Number(x.toFixed(4)), Number(y.toFixed(4))];
   };
 
+  const getCssCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      px: e.clientX - rect.left,
+      py: e.clientY - rect.top,
+      w: rect.width || 1,
+      h: rect.height || 1,
+    };
+  };
+
+  const findTopStrokeAt = (px: number, py: number, w: number, h: number): BoardStroke | null => {
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      if (hitTestStroke(strokes[i], px, py, w, h)) {
+        return strokes[i];
+      }
+    }
+    return null;
+  };
+
+  const expandWithGroup = (seed: BoardStroke): string[] => {
+    if (!seed.groupId) return [seed.id];
+    return strokes.filter((s) => s.groupId === seed.groupId).map((s) => s.id);
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = getNormPoint(e);
+    const { px, py, w, h } = getCssCoords(e);
+
     if (tool === 'text') {
       setTextDraft({ xNorm: pt[0], yNorm: pt[1], value: '' });
       return;
     }
+
+    if (tool === 'eraser') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      erasingRef.current = true;
+      const hit = findTopStrokeAt(px, py, w, h);
+      if (hit) onDeleteStrokes([hit.id]);
+      return;
+    }
+
+    if (tool === 'select') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const hit = findTopStrokeAt(px, py, w, h);
+      if (!hit) {
+        if (!e.shiftKey && !multiSelect) setSelectedIds([]);
+        return;
+      }
+
+      const hitGroupIds = expandWithGroup(hit);
+      let nextSelection: string[];
+      if (e.shiftKey || multiSelect) {
+        const already = hitGroupIds.every((id) => selectedIds.includes(id));
+        if (already) {
+          nextSelection = selectedIds.filter((id) => !hitGroupIds.includes(id));
+        } else {
+          nextSelection = Array.from(new Set([...selectedIds, ...hitGroupIds]));
+        }
+      } else if (selectedIds.includes(hit.id)) {
+        nextSelection = selectedIds;
+      } else {
+        nextSelection = hitGroupIds;
+      }
+
+      setSelectedIds(nextSelection);
+      const originals = strokes.filter((s) => nextSelection.includes(s.id));
+      dragStateRef.current = {
+        startX: pt[0],
+        startY: pt[1],
+        originals,
+        currentMoved: originals,
+      };
+      return;
+    }
+
     e.currentTarget.setPointerCapture(e.pointerId);
     activeStrokeRef.current = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
@@ -230,6 +424,28 @@ export function Whiteboard({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (tool === 'eraser' && erasingRef.current) {
+      const { px, py, w, h } = getCssCoords(e);
+      const hit = findTopStrokeAt(px, py, w, h);
+      if (hit) onDeleteStrokes([hit.id]);
+      return;
+    }
+
+    if (tool === 'select' && dragStateRef.current) {
+      const pt = getNormPoint(e);
+      const dx = pt[0] - dragStateRef.current.startX;
+      const dy = pt[1] - dragStateRef.current.startY;
+      dragStateRef.current.currentMoved = dragStateRef.current.originals.map((s) => ({
+        ...s,
+        points: s.points.map(([x, y]) => [
+          Number(Math.min(1, Math.max(0, x + dx)).toFixed(4)),
+          Number(Math.min(1, Math.max(0, y + dy)).toFixed(4)),
+        ]),
+      }));
+      redrawAll();
+      return;
+    }
+
     const cur = activeStrokeRef.current;
     if (!cur) return;
     const pt = getNormPoint(e);
@@ -247,6 +463,22 @@ export function Whiteboard({
   };
 
   const finishStroke = () => {
+    erasingRef.current = false;
+
+    if (dragStateRef.current) {
+      const { startX, startY, originals, currentMoved } = dragStateRef.current;
+      dragStateRef.current = null;
+      const moved = currentMoved.some((s, i) => {
+        const o = originals[i];
+        return s.points[0]?.[0] !== o?.points[0]?.[0] || s.points[0]?.[1] !== o?.points[0]?.[1];
+      });
+      if (moved && (startX !== 0 || startY !== 0 || currentMoved.length > 0)) {
+        onUpdateStrokes(currentMoved);
+      }
+      redrawAll();
+      return;
+    }
+
     const cur = activeStrokeRef.current;
     if (!cur) return;
     activeStrokeRef.current = null;
@@ -269,6 +501,20 @@ export function Whiteboard({
     setTextDraft(null);
   };
 
+  const selectedStrokes = strokes.filter((s) => selectedIds.includes(s.id));
+  const hasGroupSelected = selectedStrokes.some((s) => Boolean(s.groupId));
+
+  const groupSelected = () => {
+    if (selectedStrokes.length < 2) return;
+    const groupId = `g-${Date.now().toString(36)}`;
+    onUpdateStrokes(selectedStrokes.map((s) => ({ ...s, groupId })));
+  };
+
+  const ungroupSelected = () => {
+    if (!hasGroupSelected) return;
+    onUpdateStrokes(selectedStrokes.map((s) => ({ ...s, groupId: undefined })));
+  };
+
   const handleExport = () => {
     const src = canvasRef.current;
     if (!src) return;
@@ -280,7 +526,9 @@ export function Whiteboard({
 
     ctx.fillStyle = theme === 'dark' ? '#111216' : '#f6f4ef';
     ctx.fillRect(0, 0, out.width, out.height);
-    ctx.drawImage(src, 0, 0);
+    for (const s of strokes) {
+      drawStroke(ctx, s, out.width / (window.devicePixelRatio || 1), out.height / (window.devicePixelRatio || 1));
+    }
 
     const downloadBlob = (blob: Blob | null, ext: string) => {
       if (!blob) return;
@@ -324,6 +572,41 @@ export function Whiteboard({
           ))}
         </div>
 
+        {tool === 'select' && (
+          <div className="board-group">
+            <button
+              type="button"
+              className={`btn btn-sm ${multiSelect ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setMultiSelect((v) => !v)}
+              title="Selecionar vários itens para travar juntos"
+            >
+              Multi
+            </button>
+            {selectedStrokes.length >= 2 && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={groupSelected}>
+                Travar juntos
+              </button>
+            )}
+            {hasGroupSelected && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={ungroupSelected}>
+                Destravar
+              </button>
+            )}
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => {
+                  onDeleteStrokes(selectedIds);
+                  setSelectedIds([]);
+                }}
+              >
+                Apagar ({selectedIds.length})
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="board-group">
           {palette.map((c) => (
             <button
@@ -333,7 +616,7 @@ export function Whiteboard({
               style={{ backgroundColor: c }}
               onClick={() => {
                 setColor(c);
-                if (tool === 'eraser') setTool('pen');
+                if (tool === 'eraser' || tool === 'select') setTool('pen');
               }}
               aria-label={`Cor ${c}`}
             />
@@ -373,7 +656,10 @@ export function Whiteboard({
         <canvas
           ref={canvasRef}
           className="board-canvas"
-          style={{ cursor: tool === 'text' ? 'text' : 'crosshair' }}
+          style={{
+            cursor:
+              tool === 'text' ? 'text' : tool === 'select' ? 'move' : 'crosshair',
+          }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishStroke}

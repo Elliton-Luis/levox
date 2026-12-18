@@ -768,10 +768,42 @@ export function attachSignaling(server: Server): WebSocketServer {
           color: typeof stroke.color === 'string' ? stroke.color.slice(0, 20) : '#3b82f6',
           width: typeof stroke.width === 'number' ? Math.min(20, Math.max(1, stroke.width)) : 3,
           text: typeof stroke.text === 'string' ? stroke.text.slice(0, 300) : undefined,
+          groupId: typeof stroke.groupId === 'string' ? stroke.groupId.slice(0, 32) : undefined,
           points: (stroke.points as Array<[number, number]>).slice(0, 2000),
         };
         active.boardStrokes.push(cleanStroke);
         broadcast(active, { type: 'board-stroke', stroke: cleanStroke }, sender.peerId);
+        return;
+      }
+
+      if (type === 'board-update' && Array.isArray(msg.strokes)) {
+        const updatedList: typeof active.boardStrokes = [];
+        for (const item of msg.strokes.slice(0, 200)) {
+          if (!item || typeof item !== 'object') continue;
+          const s = item as Record<string, unknown>;
+          if (typeof s.id !== 'string' || !Array.isArray(s.points)) continue;
+          const idx = active.boardStrokes.findIndex((x) => x.id === s.id);
+          if (idx === -1) continue;
+          const existing = active.boardStrokes[idx];
+          const updated = {
+            ...existing,
+            groupId: typeof s.groupId === 'string' && s.groupId ? s.groupId.slice(0, 32) : undefined,
+            points: (s.points as Array<[number, number]>).slice(0, 2000),
+          };
+          active.boardStrokes[idx] = updated;
+          updatedList.push(updated);
+        }
+        if (updatedList.length > 0) {
+          broadcast(active, { type: 'board-update', strokes: updatedList }, sender.peerId);
+        }
+        return;
+      }
+
+      if (type === 'board-delete' && Array.isArray(msg.strokeIds)) {
+        const ids = new Set(msg.strokeIds.filter((id): id is string => typeof id === 'string'));
+        if (ids.size === 0) return;
+        active.boardStrokes = active.boardStrokes.filter((s) => !ids.has(s.id));
+        broadcast(active, { type: 'board-delete', strokeIds: Array.from(ids) }, sender.peerId);
         return;
       }
 

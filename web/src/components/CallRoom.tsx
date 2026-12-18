@@ -55,6 +55,8 @@ interface CallRoomProps {
   onChangeStreamQuality: (q: StreamQuality) => void;
   onSendChat: (text: string) => void;
   onAddBoardStroke: (stroke: BoardStroke) => void;
+  onUpdateBoardStrokes: (strokes: BoardStroke[]) => void;
+  onDeleteBoardStrokes: (strokeIds: string[]) => void;
   onUndoBoard: () => void;
   onClearBoard: () => void;
   onCreatePoll: (question: string, options: string[]) => void;
@@ -111,6 +113,8 @@ export function CallRoom({
   onChangeStreamQuality,
   onSendChat,
   onAddBoardStroke,
+  onUpdateBoardStrokes,
+  onDeleteBoardStrokes,
   onUndoBoard,
   onClearBoard,
   onCreatePoll,
@@ -430,6 +434,8 @@ export function CallRoom({
                 theme={theme}
                 strokes={boardStrokes}
                 onAddStroke={onAddBoardStroke}
+                onUpdateStrokes={onUpdateBoardStrokes}
+                onDeleteStrokes={onDeleteBoardStrokes}
                 onUndo={onUndoBoard}
                 onClear={onClearBoard}
                 onClose={() => setBoardOpen(false)}

@@ -182,6 +182,8 @@ function RoomView({
         onChangeStreamQuality={(q) => void room.updateStreamQuality(q)}
         onSendChat={room.sendChatMessage}
         onAddBoardStroke={room.sendBoardStroke}
+        onUpdateBoardStrokes={room.updateBoardStrokes}
+        onDeleteBoardStrokes={room.deleteBoardStrokes}
         onUndoBoard={room.undoBoardStroke}
         onClearBoard={room.clearBoard}
         onCreatePoll={room.createPoll}

@@ -794,6 +794,19 @@ export function useRoom(roomId: string) {
           return;
         }
 
+        if (type === 'board-update') {
+          const updated = (msg.strokes as BoardStroke[]) || [];
+          const map = new Map(updated.map((s) => [s.id, s]));
+          setBoardStrokes((prev) => prev.map((s) => map.get(s.id) ?? s));
+          return;
+        }
+
+        if (type === 'board-delete') {
+          const ids = new Set((msg.strokeIds as string[]) || []);
+          setBoardStrokes((prev) => prev.filter((s) => !ids.has(s.id)));
+          return;
+        }
+
         if (type === 'fun-event') {
           const ev = msg.event as FunEvent;
           setLastFunEvent(ev);
@@ -958,6 +971,26 @@ export function useRoom(roomId: string) {
     sendWs({ type: 'board-clear' });
   }, [sendWs]);
 
+  const updateBoardStrokes = useCallback(
+    (updated: BoardStroke[]) => {
+      if (updated.length === 0) return;
+      const map = new Map(updated.map((s) => [s.id, s]));
+      setBoardStrokes((prev) => prev.map((s) => map.get(s.id) ?? s));
+      sendWs({ type: 'board-update', strokes: updated });
+    },
+    [sendWs]
+  );
+
+  const deleteBoardStrokes = useCallback(
+    (strokeIds: string[]) => {
+      if (strokeIds.length === 0) return;
+      const ids = new Set(strokeIds);
+      setBoardStrokes((prev) => prev.filter((s) => !ids.has(s.id)));
+      sendWs({ type: 'board-delete', strokeIds });
+    },
+    [sendWs]
+  );
+
   const flipCoin = useCallback(() => {
     sendWs({ type: 'fun-event', kind: 'coin' });
   }, [sendWs]);
@@ -1066,6 +1099,8 @@ export function useRoom(roomId: string) {
     sendBoardStroke,
     undoBoardStroke,
     clearBoard,
+    updateBoardStrokes,
+    deleteBoardStrokes,
     flipCoin,
     rollDice,
     spinWheel,

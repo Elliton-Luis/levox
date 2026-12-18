@@ -103,7 +103,15 @@ export interface RemoteStreams {
   screenAudioStream: MediaStream | null;
 }
 
-export type BoardTool = 'pen' | 'eraser' | 'rect' | 'circle' | 'line' | 'arrow' | 'text';
+export type BoardTool =
+  | 'select'
+  | 'pen'
+  | 'eraser'
+  | 'rect'
+  | 'circle'
+  | 'line'
+  | 'arrow'
+  | 'text';
 
 export interface BoardStroke {
   id: string;
@@ -112,6 +120,7 @@ export interface BoardStroke {
   color: string;
   width: number;
   text?: string;
+  groupId?: string;
   points: Array<[number, number]>;
 }
 
