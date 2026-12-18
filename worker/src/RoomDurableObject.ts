@@ -716,7 +716,7 @@ export class RoomDurableObject extends DurableObject {
     }
 
     if (type === 'peer-tag') {
-      const nextTag = typeof msg.tag === 'string' ? msg.tag.trim().slice(0, 24) : '';
+      const nextTag = typeof msg.tag === 'string' ? msg.tag.trim().slice(0, 48) : '';
       att.tag = nextTag;
       ws.serializeAttachment(att);
       this.broadcast({ type: 'peer-tag', peerId: att.peerId, tag: nextTag }, att.peerId);

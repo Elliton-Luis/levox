@@ -561,7 +561,7 @@ export function attachSignaling(server: Server): WebSocketServer {
       }
 
       if (type === 'peer-tag') {
-        const nextTag = typeof msg.tag === 'string' ? msg.tag.trim().slice(0, 24) : '';
+        const nextTag = typeof msg.tag === 'string' ? msg.tag.trim().slice(0, 48) : '';
         sender.tag = nextTag;
         broadcast(active, { type: 'peer-tag', peerId: sender.peerId, tag: nextTag }, sender.peerId);
         return;
