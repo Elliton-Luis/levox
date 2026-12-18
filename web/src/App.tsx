@@ -25,6 +25,12 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
   const [joinInput, setJoinInput] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const [showAd, setShowAd] = useState<boolean>(() => localStorage.getItem('showAd') !== 'false');
+
+  const dismissAd = () => {
+    setShowAd(false);
+    localStorage.setItem('showAd', 'false');
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,6 +113,43 @@ function HomeView({ onEnterRoom }: { onEnterRoom: (roomId: string) => void }) {
           </button>
         </form>
       </div>
+
+      {showAd && (
+        <section className="landing-highlights" aria-label="Diferenciais do Orbee">
+          <div className="landing-highlights-head">
+            <span className="landing-highlights-title">
+              <i className="bi bi-stars" /> Por que o Orbee é diferente?
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={dismissAd}
+              title="Fechar"
+              aria-label="Fechar"
+            >
+              <i className="bi bi-x-lg" />
+            </button>
+          </div>
+          <div className="landing-highlights-grid">
+            <div className="highlight-pill">
+              <strong>Tempo infinito</strong>
+              <span>Sem corte de 40 ou 60 min como Zoom e Meet.</span>
+            </div>
+            <div className="highlight-pill">
+              <strong>Ultra leve (~430 KB)</strong>
+              <span>Sem instalar app pesado nem gastar RAM como o Discord.</span>
+            </div>
+            <div className="highlight-pill">
+              <strong>Zero conta e efêmero</strong>
+              <span>Sem login; chat e quadro somem ao sair.</span>
+            </div>
+            <div className="highlight-pill">
+              <strong>Feito para internet fraca</strong>
+              <span>De 24px a 1080p, 1–30 fps, PIN e Trancar sala.</span>
+            </div>
+          </div>
+        </section>
+      )}
 
       <p className="landing-disclaimer">
         <i className="bi bi-shield-check" />{' '}
